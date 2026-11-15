@@ -65,6 +65,9 @@ const mode1Canvas = document.createElement('canvas');
 mode1Canvas.width = PHOTO_W;
 mode1Canvas.height = PHOTO_H;
 const mode1Tex = new THREE.CanvasTexture(mode1Canvas);
+mode1Tex.generateMipmaps = false;
+mode1Tex.minFilter = THREE.LinearFilter;
+mode1Tex.magFilter = THREE.LinearFilter;
 window.mode1Canvas = mode1Canvas;
 window.mode1Tex = mode1Tex;
 
@@ -72,6 +75,9 @@ const mode2Canvas = document.createElement('canvas');
 mode2Canvas.width = PHOTO_W;
 mode2Canvas.height = PHOTO_H;
 const mode2Tex = new THREE.CanvasTexture(mode2Canvas);
+mode2Tex.generateMipmaps = false;
+mode2Tex.minFilter = THREE.LinearFilter;
+mode2Tex.magFilter = THREE.LinearFilter;
 window.mode2Canvas = mode2Canvas;
 window.mode2Tex = mode2Tex;
 
@@ -80,6 +86,9 @@ mode3Canvas.width = PHOTO_W * 2;
 mode3Canvas.height = PHOTO_H * 2;
 const mode3Tex = new THREE.CanvasTexture(mode3Canvas);
 mode3Tex.anisotropy = 4;
+mode3Tex.generateMipmaps = false;
+mode3Tex.minFilter = THREE.LinearFilter;
+mode3Tex.magFilter = THREE.LinearFilter;
 window.mode3Canvas = mode3Canvas;
 window.mode3Tex = mode3Tex;
 
@@ -245,23 +254,24 @@ function buildMosaicAtlas() {
         mosCtx.fillRect(x0 + pad, y0 + pad, s, s);
       }
     } else {
-      // 0 Uploaded photos: Curated Artistic Romantic Palette with full chromatic & luminance coverage!
-      const hue = (i * 29) % 360;
-      const light = 22 + (i % 8) * 8.5; // Ranges from 22% (dark shadow) to 82% (bright highlight)
+      // 0 Uploaded photos: Refined romantic palette across rose, crimson, amber, gold & twilight plum
+      const romanticHues = [342, 355, 16, 28, 38, 326, 295, 22];
+      const hue = romanticHues[i % romanticHues.length] + ((i * 7) % 14) - 7;
+      const light = 16 + (i % 8) * 8.2; // Balanced dark-to-bright tonal ladder (16%..73%)
       const g = mosCtx.createRadialGradient(
         x0 + TILE_SZ * 0.5, y0 + TILE_SZ * 0.42, 10,
         x0 + TILE_SZ * 0.5, y0 + TILE_SZ * 0.5, TILE_SZ * 0.70
       );
-      g.addColorStop(0, `hsl(${hue}, 88%, ${Math.min(92, light + 26)}%)`);
-      g.addColorStop(0.75, `hsl(${(hue + 25) % 360}, 82%, ${light}%)`);
-      g.addColorStop(1, `hsl(${(hue + 45) % 360}, 75%, ${Math.max(12, light - 16)}%)`);
+      g.addColorStop(0, `hsl(${hue}, 82%, ${Math.min(88, light + 22)}%)`);
+      g.addColorStop(0.75, `hsl(${(hue + 14) % 360}, 76%, ${light}%)`);
+      g.addColorStop(1, `hsl(${(hue + 28) % 360}, 68%, ${Math.max(10, light - 14)}%)`);
       mosCtx.fillStyle = g;
       mosCtx.fillRect(x0 + pad, y0 + pad, s, s);
 
-      // Artistic romantic motifs with soft drop shadow
+      // Subtle romantic motifs inside demo tiles
       mosCtx.shadowColor = 'rgba(0,0,0,0.45)';
-      mosCtx.shadowBlur = 12;
-      mosCtx.fillStyle = 'rgba(255,255,255,0.92)';
+      mosCtx.shadowBlur = 10;
+      mosCtx.fillStyle = 'rgba(255,244,235,0.88)';
       mosCtx.font = 'bold 72px "Segoe UI Emoji","Apple Color Emoji",system-ui,sans-serif';
       mosCtx.textAlign = 'center';
       mosCtx.textBaseline = 'middle';
@@ -686,11 +696,11 @@ function renderMode3MosaicCanvas() {
   const cellW = MW / cols, cellH = MH / rows;
   const prevRowTiles = new Int16Array(cols).fill(-1);
 
-  // Architectural dark grout base so miniature photo tiles stay visually distinct at 1x
-  ctx.fillStyle = '#0c0512';
+  // Deep cosmos base so outer void stays pure obsidian (#05010a) without noisy grid borders
+  ctx.fillStyle = '#05010a';
   ctx.fillRect(0, 0, MW, MH);
 
-  // Pass 1: Render Best-Match Mosaic Tiles across grid from mosCanvas
+  // Pass 1: Render Best-Match Mosaic Tiles strictly across the foreground portrait silhouette
   for (let r = 0; r < rows; r++) {
     const v = (r + 0.5) / rows;
     const py = Math.min(H - 1, Math.max(0, (v * H) | 0));
@@ -705,6 +715,28 @@ function renderMode3MosaicCanvas() {
       const tg = photoRGB[pIdx * 3 + 1];
       const tb = photoRGB[pIdx * 3 + 2];
       const tLum = photoLum[pIdx];
+
+      // Sample max signal inside the cell so hair highlights and garment rims stay intact while background stays black
+      let cellSignal = Math.max(tr, tg, tb) + (photoEdge ? photoEdge[pIdx] * 0.55 : 0);
+      const stepX = Math.max(1, (W / (cols * 3)) | 0);
+      const stepY = Math.max(1, (H / (rows * 3)) | 0);
+      for (let oy = -1; oy <= 1; oy++) {
+        const sy = Math.min(H - 1, Math.max(0, py + oy * stepY));
+        for (let ox = -1; ox <= 1; ox++) {
+          const sxp = Math.min(W - 1, Math.max(0, px + ox * stepX));
+          const sIdx = sy * W + sxp;
+          const sig = Math.max(photoRGB[sIdx * 3], photoRGB[sIdx * 3 + 1], photoRGB[sIdx * 3 + 2]) + (photoEdge ? photoEdge[sIdx] * 0.45 : 0);
+          if (sig > cellSignal) cellSignal = sig;
+        }
+      }
+
+      if (cellSignal < 0.068) {
+        leftTile = -1;
+        prevRowTiles[c] = -1;
+        continue;
+      }
+
+      const subjectAlpha = Math.pow(Math.min(1, Math.max(0, (cellSignal - 0.068) / 0.10)), 1.35);
       const hash = r * 73 + c * 31;
 
       const bestIdx = findBestMosaicTile(tr, tg, tb, tLum, hash, leftTile, prevRowTiles[c]);
@@ -718,27 +750,30 @@ function renderMode3MosaicCanvas() {
       const inset = 0.6;
       const dw = Math.max(1, cellW - inset * 2), dh = Math.max(1, cellH - inset * 2);
 
-      // Draw crisp miniature photo inside its cell
+      // Feather outer rim cells cleanly into deep space while keeping subject tiles rich & crisp
+      ctx.save();
+      ctx.globalAlpha = subjectAlpha;
       ctx.drawImage(mosCanvas, sx, sy, sw, sh, x0 + inset, y0 + inset, dw, dh);
-
-      // Balanced local portrait tint (22%) preserves face shading without muddying mini-photos
-      ctx.fillStyle = `rgba(${(tr * 255) | 0}, ${(tg * 255) | 0}, ${(tb * 255) | 0}, 0.22)`;
+      ctx.fillStyle = `rgba(${(tr * 255) | 0}, ${(tg * 255) | 0}, ${(tb * 255) | 0}, 0.24)`;
       ctx.fillRect(x0 + inset, y0 + inset, dw, dh);
+      ctx.restore();
     }
   }
 
-  // Pass 2: Subtle 24% facial detail overlay keeps eyes, smile & contour sharp
+  // Pass 2: Subtle 24% facial detail overlay masked to foreground subject
   const { cv: offCv, ctx: offCtx } = getScratchCanvas('mode3Clarity', W, H);
   const imgData = offCtx.createImageData(W, H);
   const d = imgData.data;
 
   for (let i = 0; i < W * H; i++) {
+    const r = photoRGB[i * 3], g = photoRGB[i * 3 + 1], b = photoRGB[i * 3 + 2];
     const edge = photoEdge ? photoEdge[i] : 0;
+    const sig = Math.max(r, g, b) + edge * 0.45;
     const boost = 1.0 + edge * 0.45;
-    d[i * 4] = Math.min(255, (photoRGB[i * 3] * boost * 255) | 0);
-    d[i * 4 + 1] = Math.min(255, (photoRGB[i * 3 + 1] * boost * 255) | 0);
-    d[i * 4 + 2] = Math.min(255, (photoRGB[i * 3 + 2] * boost * 255) | 0);
-    d[i * 4 + 3] = 255;
+    d[i * 4] = Math.min(255, (r * boost * 255) | 0);
+    d[i * 4 + 1] = Math.min(255, (g * boost * 255) | 0);
+    d[i * 4 + 2] = Math.min(255, (b * boost * 255) | 0);
+    d[i * 4 + 3] = sig < 0.065 ? 0 : Math.min(255, (((sig - 0.065) / 0.09) * 255) | 0);
   }
   offCtx.putImageData(imgData, 0, 0);
 
@@ -747,11 +782,11 @@ function renderMode3MosaicCanvas() {
   ctx.drawImage(offCv, 0, 0, MW, MH);
   ctx.restore();
 
-  // Gentle studio vignette
-  const grad = ctx.createRadialGradient(MW * 0.5, MH * 0.5, Math.min(MW, MH) * 0.42, MW * 0.5, MH * 0.5, Math.max(MW, MH) * 0.66);
+  // Gentle studio edge fade
+  const grad = ctx.createRadialGradient(MW * 0.5, MH * 0.5, Math.min(MW, MH) * 0.44, MW * 0.5, MH * 0.5, Math.max(MW, MH) * 0.68);
   grad.addColorStop(0, 'rgba(5,1,10,0)');
-  grad.addColorStop(0.86, 'rgba(5,1,10,0.14)');
-  grad.addColorStop(1, 'rgba(5,1,10,0.85)');
+  grad.addColorStop(0.86, 'rgba(5,1,10,0.16)');
+  grad.addColorStop(1, 'rgba(5,1,10,0.92)');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, MW, MH);
 

@@ -20,7 +20,7 @@ uniform vec2 uRes, uPhotoScale;
 
 varying vec2 vUv, vPortraitUv;
 varying vec3 vC;
-varying float vPh, vK, vPpuNorm;
+varying float vPh, vK, vPpuNorm, vPhotoSig;
 
 vec3 hsv(float h, float s, float v) {
   vec3 k = clamp(abs(fract(h + vec3(0., .6667, .3333)) * 6. - 3.) - 1., 0., 1.);
@@ -106,6 +106,7 @@ void main() {
   vK = sqrt(kx * ky);
   vUv = uv;
   vPh = floor(fract(aR.y * 131.7) * uPh);
+  vPhotoSig = uIsPhoto > 0.5 ? smoothstep(0.055, 0.14, max(max(aCol.r, aCol.g), aCol.b)) : 1.0;
 
   float tw = 1.0;
   if (uIsPhoto < 0.5) {
@@ -170,7 +171,7 @@ uniform float uPh, uCrisp, uNormalBlend, uMosaic, uCustomMode, uIsPhoto, uTextBo
 
 varying vec2 vUv, vPortraitUv;
 varying vec3 vC;
-varying float vPh, vK, vPpuNorm;
+varying float vPh, vK, vPpuNorm, vPhotoSig;
 
 void main() {
   float c = mod(vPh, 4.);
@@ -202,9 +203,10 @@ void main() {
     }
 
     float isFrame = smoothstep(0.86, 0.94, maxBox);
-    mosCol = mix(mosCol, vec3(0.98, 0.95, 0.92), isFrame * zoomReveal * 0.92);
+    float subjectMask = uIsPhoto > 0.5 ? vPhotoSig : 1.0;
+    mosCol = mix(mosCol, vec3(0.98, 0.95, 0.92), isFrame * zoomReveal * 0.92 * subjectMask);
     float roundedSq = clamp(1.0 - pow(maxBox, 3.2), 0.0, 1.0);
-    float edgeMask = mix(roundedSq * 0.98, 1.0 - smoothstep(0.94, 0.99, maxBox), zoomReveal);
+    float edgeMask = mix(roundedSq * 0.98, 1.0 - smoothstep(0.94, 0.99, maxBox), zoomReveal) * mix(1.0, subjectMask, uIsPhoto);
     mosFrag = vec4(mosCol, edgeMask);
 
     if (uMosaic >= 0.995) {
