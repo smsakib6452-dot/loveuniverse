@@ -1,0 +1,26 @@
+{
+  "name": "love-universe",
+  "version": "1.0.0",
+  "description": "Love Universe - Sakib's Creation · 3D Text, Letter & Photo-Mosaic Universe",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node server.js",
+    "check": "node --check server.js && node --check js/config.js && node --check js/audio.js && node --check js/shaders.js && node --check js/mosaic.js && node --check js/app.js",
+    "test": "node --test tests/server.test.js"
+  },
+  "keywords": [
+    "love",
+    "threejs",
+    "webgl",
+    "3d",
+    "mosaic",
+    "particles",
+    "sakib"
+  ],
+  "author": "Sakib's Creation",
+  "license": "ISC",
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}

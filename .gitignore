@@ -1,0 +1,39 @@
+# Logs
+logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Dependency directories
+node_modules/
+.pnp/
+.pnp.js
+
+# Build outputs
+dist/
+build/
+*.local
+
+# OS generated files
+.DS_Store
+Thumbs.db
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Environment
+.env
+.env.local
+# Personal / test photos & screenshots (never commit or deploy)
+/*.jpg
+/*.jpeg
+/*.png
+
+# Backups & old monolithic builds
+*.bak
+backup_*.html
+love_universe_*.html
