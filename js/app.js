@@ -1602,6 +1602,15 @@ function closeSnapModal() {
   lastFocusedBeforeModal = null;
 }
 
+const IS_IN_APP_BROWSER = /FBAN|FBAV|Instagram|Line|MicroMessenger/i.test(navigator.userAgent || '');
+
+function notifyInAppBrowserTip() {
+  if (!IS_IN_APP_BROWSER) return;
+  toast(lang === 'bn'
+    ? '🌐 ডাউনলোড না হলে মেনু (⋮) থেকে Open in Chrome / Safari ব্যবহার করুন (বা ছবিতে চেপে ধরে সেভ করুন)'
+    : '🌐 Long-press preview to save, or tap ⋮ → Open in Chrome / Safari for HD download');
+}
+
 bindEl('snap', 'onclick', () => {
   const out = document.createElement('canvas');
   renderStandardizedPoster(out);
@@ -1618,11 +1627,18 @@ bindEl('snap', 'onclick', () => {
     const closeBtn = $('snapCloseBtn');
     if (closeBtn) closeBtn.focus();
     dl(b, 'sakibs-creation-love-' + Date.now() + '.png');
-    toast(lang === 'bn' ? '📸 ১০৮০×১৩৫০ স্টুডিও HD ছবি ডাউনলোড হয়েছে!' : '📸 1080×1350 Studio HD Poster downloaded!');
+    if (IS_IN_APP_BROWSER) {
+      notifyInAppBrowserTip();
+    } else {
+      toast(lang === 'bn' ? '📸 ১০৮০×১৩৫০ স্টুডিও HD ছবি ডাউনলোড হয়েছে!' : '📸 1080×1350 Studio HD Poster downloaded!');
+    }
   }, 'image/png');
 });
 bindEl('snapDlBtn', 'onclick', () => {
-  if (lastSnapBlob) dl(lastSnapBlob, 'sakibs-creation-love-' + Date.now() + '.png');
+  if (lastSnapBlob) {
+    dl(lastSnapBlob, 'sakibs-creation-love-' + Date.now() + '.png');
+    notifyInAppBrowserTip();
+  }
 });
 bindEl('snapCloseBtn', 'onclick', closeSnapModal);
 bindEl('snapModal', 'onclick', e => {

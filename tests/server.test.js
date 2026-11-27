@@ -96,6 +96,8 @@ test('serves index.html cleanly with strict security headers and zero inline CSS
   assert.ok(html.includes('class="skip-link"'));
   assert.ok(html.includes('data-src="/assets/couple-portrait.jpg?v=avatar1"'));
   assert.ok(html.includes('role="tabpanel"'));
+  assert.ok(html.includes('rel="canonical" href="https://loveuniversebysakib.vercel.app/"'));
+  assert.ok(html.includes('property="og:image" content="https://loveuniversebysakib.vercel.app/assets/couple-portrait.jpg"'));
   assert.ok(html.includes('/assets/rose-ref.jpg'));
   assert.ok(html.includes('/assets/brand-logo.png'));
   assert.ok(html.includes('id="info" class="g"'));
