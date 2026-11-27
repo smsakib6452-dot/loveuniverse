@@ -41,30 +41,34 @@ Then open your browser at **http://localhost:3000/**
 
 ```
 love-universe/
-├── index.html              # Main entry point
-├── server.js               # Production Node.js server
+├── index.html              # Main entry point (SRI-protected CDN scripts, lazy portrait)
+├── server.js               # Production Node.js static server
+├── vercel.json             # Edge security & caching headers for Vercel hosting
 ├── package.json            # Project metadata & scripts
-├── .gitignore              # Git ignore rules
-├── README.md               # This file
+├── robots.txt              # Search crawler directives
+├── sitemap.xml             # Sitemap manifest
 ├── css/
-│   └── style.css           # Responsive styles
-└── js/
-    ├── config.js           # Constants, themes, i18n
-    ├── audio.js            # Web Audio engine
-    ├── mosaic.js           # Canvas text & photo mosaic engine
-    ├── shaders.js          # Three.js WebGL shaders
-    └── app.js              # Main application & render loop
+│   └── style.css           # Responsive styles & WCAG AA focus/motion rules
+├── assets/                 # Brand logo, rose reference & portrait artwork
+├── js/
+│   ├── config.js           # Constants, themes, i18n
+│   ├── audio.js            # Web Audio engine
+│   ├── mosaic.js           # Canvas text & photo mosaic engine
+│   ├── shaders.js          # Three.js WebGL shaders
+│   └── app.js              # Main application & render loop
+└── tests/
+    └── server.test.js      # Automated HTTP, security & frontend module tests
 ```
 
 ## 🔒 Security
 
-The Node.js server includes:
-- Path traversal protection
-- Public allowlist: only `index.html`, `css/` and `js/` are served (photos, backups and server source stay private)
-- Security headers (CSP, X-Content-Type-Options, X-Frame-Options, Referrer-Policy)
-- Request logging with response times
-- Graceful shutdown on SIGTERM/SIGINT
-- Uncaught exception and unhandled rejection handling
+The Node.js server (`server.js`) and `vercel.json` include:
+- Path traversal protection and public allowlist (`index.html`, `robots.txt`, `sitemap.xml`, `css/`, `js/`, `assets/`)
+- Strict CSP without `unsafe-inline` + Subresource Integrity (SRI) on external CDN libraries
+- Security headers (`X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `COOP`, `Permissions-Policy`, conditional HSTS)
+- Sliding-window LRU rate limiting with optional `TRUST_PROXY=1` support and in-memory gzip/brotli asset caching
+- Optional response-time access logging (`ACCESS_LOG=1`), graceful shutdown (`SIGINT`/`SIGTERM`), and unhandled error guards
+- Client-side upload validation (strict image MIME allowlist, 20 MB cap, and 40 MP / 12,000px dimension bounds)
 
 ## 📱 Browser Support
 
@@ -75,17 +79,16 @@ The Node.js server includes:
 
 > **Note:** Audio requires user interaction (click) to start due to browser autoplay policies.
 
-## 🤝 Contributing
+## 🧪 Testing
 
-1. Fork the repository
-2. Create your feature branch (`git checkout -b feature/amazing-feature`)
-3. Commit your changes (`git commit -m 'Add amazing feature'`)
-4. Push to the branch (`git push origin feature/amazing-feature`)
-5. Open a Pull Request
+```bash
+npm run check
+npm test
+```
 
 ## 📄 License
 
-This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
+This project is licensed under the **ISC** License (see `package.json`).
 
 ## 🙏 Acknowledgments
 

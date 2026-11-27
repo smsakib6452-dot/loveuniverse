@@ -150,9 +150,9 @@ const I18N = {
     modalTitle: "✨ 1080×1350 Studio HD Poster — Sakib's Creation",
     dlBtn: '⬇ Download HD PNG (1080×1350)',
     closeBtn: '✕ Close',
-    shapes: { 0: '❤ Heart', 5: '🌹 Rose', 7: '🪷 Lotus', 8: '🌸 Flower', 9: '📸 Portrait', 1: '🌐 Sphere', 2: '🌌 Galaxy', 4: '♾ Infinity', 6: '🪐 Saturn', 3: '✍' },
+    shapes: { 0: '❤ Heart', 5: '🌹 Rose', 7: '🪷 Lotus', 8: '🌸 Flower', 9: '📸 Portrait', 2: '🌌 Galaxy', 4: '♾ Infinity', 6: '🪐 Saturn', 3: '✍' },
     themes: { 5: '🌹 Ruby Rose', 6: '🔥 Warm Amber', 7: '✨ Royal Gold', 8: '📜 Vintage Paper', 0: '🌸 Pink Love', 1: '🌅 Golden Sunset', 2: '💎 Cyber Neon', 3: '👑 Royal Purple', 4: '🌈 Rainbow' },
-    dens: { 10000: 'Lite (10k)', 25000: 'Standard (25k)', 50000: 'HD Smooth (50k) • Recommended', 100000: 'Ultra HD (100k)', 200000: 'Studio Pro (200k)', 300000: 'Cinema Master (300k)' },
+    dens: { 10000: 'Lite (10k)', 25000: 'Standard (25k)', 50000: 'HD Smooth (50k) ★', 100000: 'Ultra HD (100k)', 200000: 'Studio Pro (200k)', 300000: 'Cinema Master (300k)' },
     hint: '🖱 Drag to rotate · 🔍 Scroll or click <b>Read Text</b> to zoom<br>📷 Upload any photo for <b>3D Portrait</b> · Use tabs on left for <b>Letters & Mosaic</b>'
   },
   bn: {
@@ -195,9 +195,9 @@ const I18N = {
     modalTitle: "✨ ১০৮০×১৩৫০ স্টুডিও HD পোস্টার — Sakib's Creation",
     dlBtn: '⬇ HD ছবি ডাউনলোড (1080×1350)',
     closeBtn: '✕ বন্ধ করুন',
-    shapes: { 0: '❤ হৃদয়', 5: '🌹 গোলাপ', 7: '🪷 পদ্ম', 8: '🌸 ফুল', 9: '📸 পোর্ট্রেট', 1: '🌐 গোলক', 2: '🌌 গ্যালাক্সি', 4: '♾ ইনফিনিটি', 6: '🪐 শনি গ্রহ', 3: '✍' },
+    shapes: { 0: '❤ হৃদয়', 5: '🌹 গোলাপ', 7: '🪷 পদ্ম', 8: '🌸 ফুল', 9: '📸 পোর্ট্রেট', 2: '🌌 গ্যালাক্সি', 4: '♾ ইনফিনিটি', 6: '🪐 শনি গ্রহ', 3: '✍' },
     themes: { 5: '🌹 রুবি গোলাপ', 6: '🔥 অ্যাম্বার আভা', 7: '✨ সোনালি আভা', 8: '📜 পুরনো কাগজ', 0: '🌸 গোলাপি ভালোবাসা', 1: '🌅 সোনালি সূর্যাস্ত', 2: '💎 নীল নিয়োন', 3: '👑 রয়্যাল পার্পল', 4: '🌈 রংধনু' },
-    dens: { 10000: 'লাইট (১০ হাজার)', 25000: 'স্ট্যান্ডার্ড (২৫ হাজার)', 50000: 'HD স্মুথ (৫০ হাজার) • প্রস্তাবিত', 100000: 'আল্ট্রা HD (১ লাখ)', 200000: 'স্টুডিও প্রো (২ লাখ)', 300000: 'সিনেমা মাস্টার (৩ লাখ)' },
+    dens: { 10000: 'লাইট (১০ হাজার)', 25000: 'স্ট্যান্ডার্ড (২৫ হাজার)', 50000: 'HD স্মুথ (৫০ হাজার) ★', 100000: 'আল্ট্রা HD (১ লাখ)', 200000: 'স্টুডিও প্রো (২ লাখ)', 300000: 'সিনেমা মাস্টার (৩ লাখ)' },
     hint: '🖱 ড্র্যাগ করে ঘোরান · 🔍 স্ক্রল বা <b>লেখা পড়ুন</b> চেপে জুম করুন<br>📷 যেকোনো ছবি দিয়ে <b>৩ডি পোর্ট্রেট</b> বানান · বামের ট্যাব দিয়ে <b>চিঠি ও মোজাইক</b> খুলুন'
   }
 };

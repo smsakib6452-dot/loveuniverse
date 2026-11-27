@@ -8,7 +8,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 const { EventEmitter } = require('node:events');
 
-const { createAppServer, resolveSafeAssetPath, listenWithFallback } = require('../server');
+const { createAppServer, resolveSafeAssetPath, listenWithFallback, getCacheControl } = require('../server');
 
 /**
  * Dispatch a synthetic HTTP request directly into the server's 'request' handler
@@ -90,6 +90,12 @@ test('serves index.html cleanly with strict security headers and zero inline CSS
   assert.equal(/<script(?![^>]*\bsrc=)[^>]*>/i.test(html), false, 'index.html must not contain inline <script>');
   assert.ok(html.includes('/css/style.css'));
   assert.ok(html.includes('/js/app.js'));
+  assert.ok(html.includes('integrity="sha384-'));
+  assert.ok(html.includes('crossorigin="anonymous"'));
+  assert.ok(html.includes('<main id="stage"'));
+  assert.ok(html.includes('class="skip-link"'));
+  assert.ok(html.includes('data-src="/assets/couple-portrait.jpg?v=avatar1"'));
+  assert.ok(html.includes('role="tabpanel"'));
   assert.ok(html.includes('/assets/rose-ref.jpg'));
   assert.ok(html.includes('/assets/brand-logo.png'));
   assert.ok(html.includes('id="info" class="g"'));
@@ -331,4 +337,62 @@ test('listenWithFallback retries busy ports when fallback is enabled and rejects
     listenWithFallback(serverPerm, 80, '127.0.0.1', true, 5),
     (err) => err.code === 'EACCES'
   );
+});
+
+test('supports versioned immutable JS/CSS caching and TRUST_PROXY forwarding rules', async () => {
+  assert.equal(getCacheControl('.js', 'app.js', true), 'public, max-age=31536000, immutable');
+  assert.equal(getCacheControl('.css', 'style.css', false), 'no-cache');
+  assert.equal(getCacheControl('.jpg', 'couple-portrait.jpg', true), 'no-cache');
+
+  const directServer = createAppServer({ rateLimitWindowMs: 5000, rateLimitMax: 2, trustProxy: false });
+  const spoofed1 = await dispatchRequest(directServer, '/robots.txt', {
+    headers: { 'X-Forwarded-For': '1.1.1.1', 'X-Forwarded-Proto': 'https' },
+    remoteAddress: '10.0.0.5'
+  });
+  assert.equal(spoofed1.status, 200);
+  assert.equal(spoofed1.headers['strict-transport-security'], undefined);
+  assert.equal(spoofed1.headers['content-security-policy'].includes('upgrade-insecure-requests'), false);
+
+  await dispatchRequest(directServer, '/robots.txt', {
+    headers: { 'X-Forwarded-For': '2.2.2.2' },
+    remoteAddress: '10.0.0.5'
+  });
+  const directLimited = await dispatchRequest(directServer, '/robots.txt', {
+    headers: { 'X-Forwarded-For': '3.3.3.3' },
+    remoteAddress: '10.0.0.5'
+  });
+  assert.equal(directLimited.status, 429);
+
+  const proxyServer = createAppServer({ rateLimitWindowMs: 5000, rateLimitMax: 1, trustProxy: true });
+  const p1 = await dispatchRequest(proxyServer, '/js/app.js?v=20261127', {
+    headers: { 'X-Forwarded-For': '198.51.100.10, 10.0.0.1', 'X-Forwarded-Proto': 'https' },
+    remoteAddress: '127.0.0.1'
+  });
+  assert.equal(p1.status, 200);
+  assert.equal(p1.headers['cache-control'], 'public, max-age=31536000, immutable');
+  assert.ok(p1.headers['strict-transport-security'].includes('max-age=31536000'));
+  assert.ok(p1.headers['content-security-policy'].includes('upgrade-insecure-requests'));
+
+  const p2SameClient = await dispatchRequest(proxyServer, '/robots.txt', {
+    headers: { 'X-Forwarded-For': '198.51.100.10' },
+    remoteAddress: '127.0.0.1'
+  });
+  assert.equal(p2SameClient.status, 429);
+
+  const p3OtherClient = await dispatchRequest(proxyServer, '/robots.txt', {
+    headers: { 'X-Forwarded-For': '198.51.100.11' },
+    remoteAddress: '127.0.0.1'
+  });
+  assert.equal(p3OtherClient.status, 200);
+});
+
+test('vercel.json defines valid JSON matching core security headers', () => {
+  const raw = fs.readFileSync(path.join(__dirname, '..', 'vercel.json'), 'utf8');
+  const parsed = JSON.parse(raw);
+  assert.ok(Array.isArray(parsed.headers) && parsed.headers.length >= 4);
+  const globalHeaders = Object.fromEntries(parsed.headers[0].headers.map(h => [h.key, h.value]));
+  assert.equal(globalHeaders['X-Frame-Options'], 'DENY');
+  assert.equal(globalHeaders['X-Content-Type-Options'], 'nosniff');
+  assert.ok(globalHeaders['Content-Security-Policy'].includes('three.js/r128/three.min.js'));
+  assert.ok(globalHeaders['Content-Security-Policy'].includes('mp4-muxer@5.1.3'));
 });

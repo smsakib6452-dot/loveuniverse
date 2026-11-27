@@ -148,13 +148,11 @@ void main() {
   vC = mix(themeC * mix(1.0, photoLum, uIsPhoto), roseC, uRoseCol);
 
   if (uIsParchment > 0.5) {
-    /* 📜 Vintage Parchment Lithograph:
-       Illuminate cosmic 3D shapes & mosaic tint in warm antique sepia-gold instead of darkening to black */
+    /* 📜 Vintage Parchment Lithograph: warm antique ivory-sepia with preserved portrait lighting */
     vec3 lumParchmentC = mix(vec3(0.94, 0.86, 0.70), vec3(0.98, 0.91, 0.76), fract(aR.y * 37.1));
     vec3 inkC = lumParchmentC;
     if (uIsPhoto > 0.5) {
-      float faceDarkness = 1.0 - clamp(photoLum * 0.95, 0.0, 1.0);
-      inkC = mix(vec3(0.78, 0.72, 0.64), inkC, pow(faceDarkness, 0.75));
+      inkC = mix(vec3(0.24, 0.14, 0.08), vec3(0.98, 0.91, 0.76), clamp(photoLum * 0.95, 0.0, 1.0));
     }
     vC = inkC;
   } else {
@@ -249,7 +247,8 @@ void main() {
     vec3 macroPortraitCol = mix(m1Col, m2Col, uIsParchment);
     textCol = mix(textCol, macroPortraitCol, macroFade);
   }
-  vec4 textFrag = vec4(textCol, particleA * alphaScale);
+  float parchmentAlphaMask = mix(1.0, vPhotoSig, uIsPhoto * uIsParchment);
+  vec4 textFrag = vec4(textCol, particleA * alphaScale * parchmentAlphaMask);
 
   if (uMosaic <= 0.005) {
     gl_FragColor = textFrag;

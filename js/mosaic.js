@@ -26,13 +26,11 @@ let photoRGB = null;
 let photoLum = null;
 let photoEdge = null;
 let lastPortraitSource = null;
-let portraitDrawBounds = null;
 let faceMinLum = 0.15, faceMaxLum = 0.85;
 let faceExposureBoost = 1.0;
 let photoAspect = 0.85;
 let hasCustomPhoto = false;
 let portraitFromTile = false;
-let cachedPortraitPool = null;
 let mode2Dirty = true;
 let mode3Dirty = true;
 let _mode1OutData = null;
@@ -637,44 +635,37 @@ function renderMode2ParchmentCanvas() {
 
   const lumRange = Math.max(0.18, faceMaxLum - faceMinLum);
 
-  // Authentic antique warm parchment paper (#f7f1e5) with charcoal/espresso ink (#18110b)
+  // Museum vintage sepia-ivory etching sculpted by espresso ink calligraphy over cosmic void
   for (let i = 0; i < tot; i++) {
     const py = (i / W) | 0, px = i % W;
     const nx = (px / W) * 2 - 1, ny = 1 - (py / H) * 2;
 
     const tm = md[i * 4] / 255;
+    const r = photoRGB[i * 3], g = photoRGB[i * 3 + 1], b = photoRGB[i * 3 + 2];
     const lum = photoLum[i];
     const edge = photoEdge ? photoEdge[i] : 0;
 
-    // Normalized facial exposure
+    // Mask outer void around the couple so parchment stays inside the subject silhouette
+    const sig = Math.max(r, g, b) + edge * 0.45;
+    const subjectFade = sig < 0.055 ? 0 : Math.min(1.0, (sig - 0.055) / 0.14);
+
+    // Normalized facial exposure (preserves bright highlights on skin & shadows on hair/garments)
     const normL = Math.max(0, Math.min(1, (lum - faceMinLum) / lumRange));
+    const sculptedL = Math.pow(normL, 0.78) * (1.0 - Math.min(0.45, edge * 0.55));
+    const inkStroke = tm * (0.28 + 0.52 * (1.0 - normL) + edge * 0.45);
 
-    // Full Volumetric Calligraphy Shading with High-Definition Contour Definition
-    const inSubjectZone = Math.abs(nx) < 0.88 && ny > -0.92;
-    const toneDarkness = Math.pow(Math.max(0, 1.0 - normL), 0.88);
-    const midStrength = 0.44 + toneDarkness * 0.56 + edge * 0.95;
-    const inkDensity = tm * Math.min(1.0, inSubjectZone ? midStrength : (0.08 * Math.max(0, 1.0 - Math.hypot(nx, ny))));
+    // Warm antique ivory parchment highlights (#f5e4c3) vs deep espresso ink (#24150c)
+    const paperR = 0.96, paperG = 0.89, paperB = 0.75;
+    const inkR = 0.16, inkG = 0.095, inkB = 0.055;
+    const tonal = Math.max(0.08, Math.min(1.0, sculptedL * (1.0 - inkStroke * 0.42) + tm * 0.16 * normL));
 
-    // Subtle graphite/sepia cross-hatch undertone in deep contours to sculpt the 3D form
-    const undertone = inSubjectZone ? (toneDarkness * 0.28 + edge * 0.22) : 0.0;
+    const outR = (inkR * (1.0 - tonal) + paperR * tonal) * subjectFade;
+    const outG = (inkG * (1.0 - tonal) + paperG * tonal) * subjectFade;
+    const outB = (inkB * (1.0 - tonal) + paperB * tonal) * subjectFade;
 
-    // Deep espresso charcoal ink (#18110b)
-    const inkR = 0.08, inkG = 0.055, inkB = 0.04;
-
-    // Textured vintage ivory parchment paper base (#f7f1e5) - NEVER black at borders!
-    const edgeDistSq = nx * nx + ny * ny;
-    const ageVignette = Math.max(0.88, 1.0 - 0.09 * Math.min(1.2, edgeDistSq));
-    const paperR = 0.968 * ageVignette;
-    const paperG = 0.942 * ageVignette;
-    const paperB = 0.895 * ageVignette;
-
-    const basePaperR = paperR * (1.0 - undertone) + inkR * undertone;
-    const basePaperG = paperG * (1.0 - undertone) + inkG * undertone;
-    const basePaperB = paperB * (1.0 - undertone) + inkB * undertone;
-
-    od[i * 4] = Math.min(255, ((basePaperR * (1 - inkDensity) + inkR * inkDensity) * 255) | 0);
-    od[i * 4 + 1] = Math.min(255, ((basePaperG * (1 - inkDensity) + inkG * inkDensity) * 255) | 0);
-    od[i * 4 + 2] = Math.min(255, ((basePaperB * (1 - inkDensity) + inkB * inkDensity) * 255) | 0);
+    od[i * 4] = Math.min(255, Math.max(5, (outR * 255) | 0));
+    od[i * 4 + 1] = Math.min(255, Math.max(1, (outG * 255) | 0));
+    od[i * 4 + 2] = Math.min(255, Math.max(10, (outB * 255) | 0));
     od[i * 4 + 3] = 255;
   }
 
@@ -870,11 +861,34 @@ function createDefaultPortraitCanvas() {
   return c;
 }
 
+const _defaultPortraitWaiters = [];
+function loadDefaultPortrait(onReady) {
+  const ref = $('defaultPortraitRef');
+  if (!ref) return;
+  if (ref.complete && (ref.naturalWidth || ref.width) > 32) {
+    if (typeof onReady === 'function') onReady(ref);
+    return;
+  }
+  if (typeof onReady === 'function') _defaultPortraitWaiters.push(onReady);
+  if (!ref.getAttribute('src') && ref.dataset && ref.dataset.src) {
+    ref.onload = () => {
+      const cbs = _defaultPortraitWaiters.splice(0, _defaultPortraitWaiters.length);
+      cbs.forEach(fn => { try { fn(ref); } catch (_) {} });
+    };
+    ref.onerror = () => {
+      _defaultPortraitWaiters.length = 0;
+    };
+    ref.src = ref.dataset.src;
+  }
+}
+window.loadDefaultPortrait = loadDefaultPortrait;
+
 function getDefaultPortraitSource() {
   const ref = $('defaultPortraitRef');
   if (ref && ref.complete && (ref.naturalWidth || ref.width) > 32) {
     return ref;
   }
+  loadDefaultPortrait();
   return createDefaultPortraitCanvas();
 }
 window.getDefaultPortraitSource = getDefaultPortraitSource;
@@ -900,7 +914,6 @@ function processPortraitSource(imgOrCanvas) {
   const dw = sw * sc, dh = sh * sc;
   const dx = (W - dw) * 0.5, dy = (H - dh) * 0.5;
   ctx.drawImage(imgOrCanvas, dx, dy, dw, dh);
-  portraitDrawBounds = { dx, dy, dw, dh };
 
   const d = ctx.getImageData(0, 0, W, H).data;
   photoRGB = new Float32Array(tot * 3);
@@ -998,7 +1011,6 @@ function processPortraitSource(imgOrCanvas) {
   }
 
   lastPortraitSource = imgOrCanvas;
-  cachedPortraitPool = null;
   mode2Dirty = true;
   mode3Dirty = true;
 

@@ -167,6 +167,7 @@ let attrs = new Array(SHAPE_COUNT).fill(null);
 let roseColAttr = null;
 let photoColAttr = null;
 let dummyColAttr = null;
+let pendingInitialMode = null;
 
 function getSafeColAttr(s) {
   if (s === 9) {
@@ -245,13 +246,6 @@ function gen(t, N, o, colOut) {
       x = 16 * Math.pow(Math.sin(a), 3) / 16 * s * 2.7;
       y = ((13 * Math.cos(a) - 5 * Math.cos(2 * a) - 2 * Math.cos(3 * a) - Math.cos(4 * a)) / 16 * s + 0.05) * 2.7;
       z = (r() - 0.5) * 1.7 * (1 - 0.6 * s * s);
-    } else if (t === 1) {
-      // 1: Sphere (Quasi-random golden latitude so prefixes 0..K cover the whole globe cleanly)
-      const fi = ((i + 0.5) * PHI) % 1;
-      const p = Math.acos(1 - 2 * fi), a = 2.3999632 * i, R = 2.7 * (0.96 + r() * 0.06);
-      x = R * Math.sin(p) * Math.cos(a);
-      y = R * Math.cos(p);
-      z = R * Math.sin(p) * Math.sin(a);
     } else if (t === 2) {
       // 2: Galaxy Spiral
       const d = Math.pow(r(), 0.55), a = d * 6 + (i % 3) * 2.094 + g3() * 0.4 * (1 - d * 0.4), R = d * 4.6;
@@ -442,6 +436,11 @@ function build(n) {
       scene.add(mesh);
       U.uMix.value = 1;
       updateTopStats();
+      if (pendingInitialMode) {
+        const initM = pendingInitialMode;
+        pendingInitialMode = null;
+        setUniverseMode(initM, true);
+      }
       if (cur === 9) {
         if (typeof window.updatePortraitCellSize === 'function') {
           window.updatePortraitCellSize(N);
@@ -451,6 +450,7 @@ function build(n) {
         if (typeof window.ensurePortraitModeTextures === 'function') {
           window.ensurePortraitModeTextures(currentMode);
         }
+        if (!hasCustomPhoto) syncDefaultPortraitWhenReady();
       }
 
       if ($('msg')) {
@@ -489,6 +489,7 @@ function setShape(s) {
     U.uIsPhoto.value = 1;
     updateThemeDropdownForShape(true);
     applyPortraitStyle(window.portraitStyle || (window.isPortraitMono ? 'mono' : 'color'), false);
+    if (!hasCustomPhoto) syncDefaultPortraitWhenReady();
     const pBaseZ = cam.aspect < 0.95 ? Math.min(12.8, 8.6 * Math.pow(0.88 / Math.max(0.38, cam.aspect), 0.62)) : 8.4;
     targetZ = pBaseZ;
     if (typeof window.updatePortraitCellSize === 'function') {
@@ -509,7 +510,6 @@ function setShape(s) {
     U.uRoseCol.value = 0.0;
     const defaultThemes = {
       0: 0, // Heart -> Pink Love
-      1: 2, // Sphere -> Cyber Cyan
       2: 2, // Galaxy -> Cyber Cyan
       3: 0, // Text -> Pink Love
       4: 3, // Infinity -> Royal Nebula
@@ -577,14 +577,18 @@ function setUniverseMode(mode, silent = false) {
   if ($('tabText')) {
     $('tabText').classList.toggle('on', mode === 'text');
     $('tabText').setAttribute('aria-selected', String(mode === 'text'));
+    $('tabText').tabIndex = mode === 'text' ? 0 : -1;
   }
   if ($('tabCustom')) {
     $('tabCustom').classList.toggle('on', isCust);
     $('tabCustom').setAttribute('aria-selected', String(isCust));
+    $('tabCustom').tabIndex = isCust ? 0 : -1;
   }
   if ($('tabMosaic')) {
     $('tabMosaic').classList.toggle('on', isMos);
     $('tabMosaic').setAttribute('aria-selected', String(isMos));
+    $('tabMosaic').tabIndex = isMos ? 0 : -1;
+    if (isMos && !hasCustomPhoto) syncDefaultPortraitWhenReady();
   }
   if ($('customTextPanel')) $('customTextPanel').classList.toggle('show', isCust);
   if ($('mosaicPanel')) $('mosaicPanel').classList.toggle('show', isMos);
@@ -779,11 +783,6 @@ function applyLang(l, notify = true, savePref = true) {
     $('upBtn').textContent = t.upBtn;
     $('upBtn').title = l === 'bn' ? 'পোর্ট্রেট ছবি আপলোড করুন' : 'Upload portrait photo';
   }
-  if ($('changePhotoBtn')) {
-    $('changePhotoBtn').textContent = l === 'bn' ? '🖼 ছবি পরিবর্তন' : '🖼 Change Photo';
-    $('changePhotoBtn').title = l === 'bn' ? 'পোর্ট্রেট ছবি আপলোড বা পরিবর্তন করুন' : 'Upload or Change Portrait Photo';
-    $('changePhotoBtn').setAttribute('aria-label', l === 'bn' ? 'পোর্ট্রেট ছবি আপলোড বা পরিবর্তন করুন' : 'Upload or change portrait photo');
-  }
   if ($('addTilesBtn')) $('addTilesBtn').textContent = t.addTiles || (l === 'bn' ? '🖼 ছবি যোগ করুন' : '🖼 Add Photos');
   if ($('targetFaceBtn') && t.targetFace) $('targetFaceBtn').textContent = t.targetFace;
   if ($('clearTilesBtn')) $('clearTilesBtn').textContent = t.clearTiles || (l === 'bn' ? '🗑 রিসেট' : '🗑 Reset');
@@ -840,20 +839,39 @@ function applyLang(l, notify = true, savePref = true) {
 
 const ALLOWED_IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif']);
 const MAX_IMAGE_BYTES = 20 * 1024 * 1024;
+const MAX_IMAGE_DIM = 12000;
+const MAX_IMAGE_PIXELS = 40000000;
 
 /**
  * Validate uploaded image file MIME type and size before reading into memory.
+ * Rejects missing/empty MIME types to avoid unvalidated file payloads.
  * @param {File} file
  * @returns {boolean}
  */
 function validateImageFile(file) {
   if (!file) return false;
-  if (file.type && !ALLOWED_IMAGE_TYPES.has(file.type.toLowerCase())) {
+  const mime = typeof file.type === 'string' ? file.type.toLowerCase() : '';
+  if (!mime || !ALLOWED_IMAGE_TYPES.has(mime)) {
     toast(lang === 'bn' ? '⚠ অনুগ্রহ করে JPG, PNG, WebP বা GIF ছবি দিন' : '⚠ Please select a JPG, PNG, WebP, or GIF image');
     return false;
   }
-  if (file.size > MAX_IMAGE_BYTES) {
+  if (!file.size || file.size > MAX_IMAGE_BYTES) {
     toast(lang === 'bn' ? '⚠ ছবির সাইজ ২০MB-এর কম হতে হবে' : '⚠ Image must be under 20 MB');
+    return false;
+  }
+  return true;
+}
+
+/**
+ * Guard against image decompression / pixel-flood attacks after header decode.
+ * @param {HTMLImageElement} img
+ * @returns {boolean}
+ */
+function validateImageDimensions(img) {
+  const w = img.naturalWidth || img.width || 0;
+  const h = img.naturalHeight || img.height || 0;
+  if (w < 1 || h < 1 || w > MAX_IMAGE_DIM || h > MAX_IMAGE_DIM || (w * h) > MAX_IMAGE_PIXELS) {
+    toast(lang === 'bn' ? '⚠ ছবির রেজোলিউশন খুব বড় (সর্বোচ্চ ৪০ মেগাপিক্সেল)' : '⚠ Image resolution too large (max 40 MP / 12,000px)');
     return false;
   }
   return true;
@@ -863,47 +881,43 @@ function validateImageFile(file) {
 function handlePhotoFile(file) {
   if (!validateImageFile(file)) return;
   toast(lang === 'bn' ? '⏳ প্রিয়জনের HD থ্রিডি পোর্ট্রেট তৈরি হচ্ছে…' : '⏳ Creating HD 3D Face Portrait…');
-  const reader = new FileReader();
-  reader.onerror = () => {
-    toast(lang === 'bn' ? '⚠ ছবিটি পড়া যায়নি' : '⚠ Could not read that image file');
+  const objUrl = URL.createObjectURL(file);
+  const img = new Image();
+  img.onerror = () => {
+    URL.revokeObjectURL(objUrl);
+    toast(lang === 'bn' ? '⚠ ছবিটি লোড করা যায়নি' : '⚠ Invalid or corrupted image file');
   };
-  reader.onload = ev => {
-    const img = new Image();
-    img.onerror = () => {
-      toast(lang === 'bn' ? '⚠ ছবিটি লোড করা যায়নি' : '⚠ Invalid or corrupted image file');
-    };
-    img.onload = () => {
-      cachedPortraitPool = null;
-      processPortraitSource(img);
-      hasCustomPhoto = true;
-      portraitFromTile = false;
-      if (typeof window.updatePortraitCellSize === 'function') {
-        window.updatePortraitCellSize(N);
-      }
-      const pAttr = ensureShape(9);
-      samplePortraitParticles(N, pAttr.array, photoColAttr.array);
-      pAttr.needsUpdate = true;
-      photoColAttr.needsUpdate = true;
-      tY = Math.round(tY / 6.283185) * 6.283185;
-      tX = 0;
-      if (cur !== 9) setShape(9);
-      else {
-        updateBlendMode(9);
-        geo.setAttribute('aCol', photoColAttr);
-        geo.setAttribute('aA', pAttr);
-        geo.setAttribute('aB', pAttr);
-        U.uMix.value = 1;
-        U.uIsPhoto.value = 1;
-        U.uCrisp.value = 1;
-        updateTopStats();
-      }
-      toast(targetMosaic > 0.5
-        ? (lang === 'bn' ? '✨ প্রিয়জনের HD ফটো-মোজাইক প্রস্তুত! প্রতিটি মিনি-ছবি এখন স্পষ্ট' : '✨ HD Photo-Mosaic Portrait Ready! Every mini-photo is crisp')
-        : (lang === 'bn' ? '✨ অরিজিনাল কালার HD থ্রিডি পোর্ট্রেট প্রস্তুত!' : '✨ True-Beauty HD 3D Portrait Ready!'));
-    };
-    img.src = ev.target.result;
+  img.onload = () => {
+    URL.revokeObjectURL(objUrl);
+    if (!validateImageDimensions(img)) return;
+    processPortraitSource(img);
+    hasCustomPhoto = true;
+    portraitFromTile = false;
+    if (typeof window.updatePortraitCellSize === 'function') {
+      window.updatePortraitCellSize(N);
+    }
+    const pAttr = ensureShape(9);
+    samplePortraitParticles(N, pAttr.array, photoColAttr.array);
+    pAttr.needsUpdate = true;
+    photoColAttr.needsUpdate = true;
+    tY = Math.round(tY / 6.283185) * 6.283185;
+    tX = 0;
+    if (cur !== 9) setShape(9);
+    else {
+      updateBlendMode(9);
+      geo.setAttribute('aCol', photoColAttr);
+      geo.setAttribute('aA', pAttr);
+      geo.setAttribute('aB', pAttr);
+      U.uMix.value = 1;
+      U.uIsPhoto.value = 1;
+      U.uCrisp.value = 1;
+      updateTopStats();
+    }
+    toast(targetMosaic > 0.5
+      ? (lang === 'bn' ? '✨ প্রিয়জনের HD ফটো-মোজাইক প্রস্তুত! প্রতিটি মিনি-ছবি এখন স্পষ্ট' : '✨ HD Photo-Mosaic Portrait Ready! Every mini-photo is crisp')
+      : (lang === 'bn' ? '✨ অরিজিনাল কালার HD থ্রিডি পোর্ট্রেট প্রস্তুত!' : '✨ True-Beauty HD 3D Portrait Ready!'));
   };
-  reader.readAsDataURL(file);
+  img.src = objUrl;
 }
 
 /* Deep Zoom & Navigation */
@@ -933,6 +947,28 @@ function setZoomZ(zVal) {
 bindEl('tabText', 'onclick', () => setUniverseMode('text'));
 bindEl('tabCustom', 'onclick', () => setUniverseMode('custom'));
 bindEl('tabMosaic', 'onclick', () => setUniverseMode('mosaic'));
+if ($('tabMosaic')) {
+  $('tabMosaic').addEventListener('pointerenter', () => {
+    if (!hasCustomPhoto && typeof window.loadDefaultPortrait === 'function') window.loadDefaultPortrait();
+  }, { passive: true });
+}
+const modeTabEls = ['tabText', 'tabCustom', 'tabMosaic'].map(id => $(id)).filter(Boolean);
+if ($('modeTabs') && modeTabEls.length === 3) {
+  $('modeTabs').addEventListener('keydown', (e) => {
+    const idx = modeTabEls.indexOf(document.activeElement);
+    if (idx === -1) return;
+    let nextIdx = -1;
+    if (e.key === 'ArrowRight') nextIdx = (idx + 1) % 3;
+    else if (e.key === 'ArrowLeft') nextIdx = (idx + 2) % 3;
+    else if (e.key === 'Home') nextIdx = 0;
+    else if (e.key === 'End') nextIdx = 2;
+    if (nextIdx !== -1) {
+      e.preventDefault();
+      modeTabEls[nextIdx].focus();
+      modeTabEls[nextIdx].click();
+    }
+  });
+}
 bindEl('applyCustomTextBtn', 'onclick', () => applyCustomTextFromInput(true));
 bindEl('clearCustomTextBtn', 'onclick', () => {
   const inputEl = $('customLetterInput');
@@ -1013,6 +1049,11 @@ function downsampleMosaicTile(file, done) {
     done(null);
   };
   src.onload = () => {
+    URL.revokeObjectURL(objUrl);
+    if (!validateImageDimensions(src)) {
+      done(null);
+      return;
+    }
     const sw = src.naturalWidth || src.width || 256;
     const sh = src.naturalHeight || src.height || 256;
     const side = Math.max(1, Math.min(sw, sh));
@@ -1025,7 +1066,6 @@ function downsampleMosaicTile(file, done) {
     tCtx.imageSmoothingEnabled = true;
     tCtx.imageSmoothingQuality = 'high';
     tCtx.drawImage(src, sx, sy, side, side, 0, 0, 256, 256);
-    URL.revokeObjectURL(objUrl);
 
     const outImg = new Image();
     outImg.onerror = () => done(null);
@@ -1037,7 +1077,6 @@ function downsampleMosaicTile(file, done) {
 
 /* Tile Management Controls */
 bindEl('addTilesBtn', 'onclick', () => $('mosaicInput') && $('mosaicInput').click());
-bindEl('changePhotoBtn', 'onclick', () => $('photoInput') && $('photoInput').click());
 bindEl('targetFaceBtn', 'onclick', () => $('photoInput') && $('photoInput').click());
 bindEl('upBtn', 'onclick', () => $('photoInput') && $('photoInput').click());
 bindEl('clearTilesBtn', 'onclick', () => {
@@ -1060,20 +1099,16 @@ bindEl('clearTilesBtn', 'onclick', () => {
   toast(lang === 'bn' ? '🗑 টাইল ছবিগুলো রিসেট করা হয়েছে' : '🗑 Tile photos reset');
 });
 
-bindEl('mosaicInput', 'onchange', e => {
-  const files = Array.from(e.target.files || []);
+function handleMosaicFiles(rawFiles) {
+  const files = Array.from(rawFiles || []);
   if (!files.length) return;
   const slotsLeft = MAX_TILES - tileImages.length;
   if (slotsLeft <= 0) {
     toast(lang === 'bn' ? '⚠ সর্বোচ্চ ৩২টি ছবি যোগ করা গেছে! নতুন দিতে রিসেট চাপুন' : '⚠ Max 32 photos reached! Click Reset to clear');
-    e.target.value = '';
     return;
   }
   const toLoad = files.slice(0, slotsLeft).filter(validateImageFile);
-  if (!toLoad.length) {
-    e.target.value = '';
-    return;
-  }
+  if (!toLoad.length) return;
   if (files.length > slotsLeft) {
     toast(lang === 'bn' ? `📸 সর্বোচ্চ ৩২টি ছবির সীমা: প্রথম ${slotsLeft}টি নেওয়া হচ্ছে` : `📸 Max 32 photos limit: loading first ${slotsLeft} photos`);
   } else {
@@ -1111,6 +1146,10 @@ bindEl('mosaicInput', 'onchange', e => {
       markDone();
     });
   });
+}
+
+bindEl('mosaicInput', 'onchange', e => {
+  handleMosaicFiles(e.target.files);
   e.target.value = '';
 });
 
@@ -1125,17 +1164,23 @@ addEventListener('drop', e => {
   const files = e.dataTransfer && e.dataTransfer.files;
   if (!files || !files.length) return;
   if (files.length > 1 || targetMosaic > 0.5) {
-    const dt = { target: { files, value: '' } };
-    $('mosaicInput').onchange(dt);
+    handleMosaicFiles(files);
   } else {
     handlePhotoFile(files[0]);
   }
 });
 
-document.querySelectorAll('[data-s]').forEach(b => b.onclick = () => {
-  idle = performance.now();
-  const s = +b.dataset.s;
-  setShape(s);
+document.querySelectorAll('[data-s]').forEach(b => {
+  if (+b.dataset.s === 9) {
+    b.addEventListener('pointerenter', () => {
+      if (!hasCustomPhoto && typeof window.loadDefaultPortrait === 'function') window.loadDefaultPortrait();
+    }, { passive: true });
+  }
+  b.onclick = () => {
+    idle = performance.now();
+    const s = +b.dataset.s;
+    setShape(s);
+  };
 });
 
 let nameDebounce = null;
@@ -1303,9 +1348,11 @@ bindEl('share', 'onclick', () => {
   } else fallbackCopy(str);
 });
 
-/* ---- Dynamic Script Loader (used by MP4 recorder) ---- */
-const loadScript = s => new Promise((res, rej) => {
+/* ---- Dynamic Script Loader (with optional Subresource Integrity) ---- */
+const loadScript = (s, opts = {}) => new Promise((res, rej) => {
   const e = document.createElement('script');
+  if (opts.integrity) e.integrity = opts.integrity;
+  if (opts.crossOrigin) e.crossOrigin = opts.crossOrigin;
   e.src = s;
   e.onload = res;
   e.onerror = () => rej(new Error('Cannot load ' + s));
@@ -1343,7 +1390,7 @@ const loadScript = s => new Promise((res, rej) => {
     }
     if (p.get('shape') !== null) {
       const s = +p.get('shape');
-      if (s >= 0 && s < SHAPE_COUNT) cur = s;
+      if (s >= 0 && s < SHAPE_COUNT && s !== 1) cur = s;
     }
     if (p.get('theme') !== null) {
       const thRaw = p.get('theme');
@@ -1360,8 +1407,10 @@ const loadScript = s => new Promise((res, rej) => {
         }
       }
     }
-    if (p.get('mode') === 'mosaic') setTimeout(() => setUniverseMode('mosaic'), 120);
-    else if (p.get('mode') === 'custom') setTimeout(() => setUniverseMode('custom'), 120);
+    const reqMode = p.get('mode');
+    if (reqMode === 'mosaic' || reqMode === 'custom') {
+      pendingInitialMode = reqMode;
+    }
     document.querySelectorAll('[data-s]').forEach(b => b.classList.toggle('on', +b.dataset.s === cur));
   } catch (_) {}
 })();
@@ -1579,6 +1628,22 @@ bindEl('snapCloseBtn', 'onclick', closeSnapModal);
 bindEl('snapModal', 'onclick', e => {
   if (e.target === $('snapModal')) closeSnapModal();
 });
+if ($('snapModal')) {
+  $('snapModal').addEventListener('keydown', e => {
+    if (e.key !== 'Tab') return;
+    const focusables = [$('snapDlBtn'), $('snapCloseBtn')].filter(el => el && !el.disabled);
+    if (!focusables.length) return;
+    const first = focusables[0];
+    const last = focusables[focusables.length - 1];
+    if (e.shiftKey && document.activeElement === first) {
+      e.preventDefault();
+      last.focus();
+    } else if (!e.shiftKey && document.activeElement === last) {
+      e.preventDefault();
+      first.focus();
+    }
+  });
+}
 
 /* True MP4 Social-Media Video Recorder */
 let recHook = null;
@@ -1636,7 +1701,10 @@ bindEl('rec', 'onclick', async () => {
     try {
       toast(lang === 'bn' ? '⏳ MP4 এনকোডার প্রস্তুত হচ্ছে…' : '⏳ Preparing MP4 encoder…');
       if (!window.Mp4Muxer) {
-        await loadScript('https://cdn.jsdelivr.net/npm/mp4-muxer@5.1.3/build/mp4-muxer.min.js');
+        await loadScript('https://cdn.jsdelivr.net/npm/mp4-muxer@5.1.3/build/mp4-muxer.min.js', {
+          integrity: 'sha384-ut5hA6QX8px1vwvHCiy1MqfODbif8Iy0Gr+X61/AoNxP3VXx2wF99Pu9PeTEkG5E',
+          crossOrigin: 'anonymous'
+        });
       }
       const muxer = new Mp4Muxer.Muxer({
         target: new Mp4Muxer.ArrayBufferTarget(),
@@ -1690,7 +1758,11 @@ bindEl('rec', 'onclick', async () => {
     } catch (_) {}
   }
 
-  const fallbackMime = (typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported('video/webm;codecs=vp9'))
+  if (typeof MediaRecorder === 'undefined') {
+    toast(lang === 'bn' ? '⚠ এই ব্রাউজারে ভিডিও রেকর্ডিং সাপোর্টেড নয়' : '⚠ Video recording is not supported in this browser');
+    return;
+  }
+  const fallbackMime = MediaRecorder.isTypeSupported('video/webm;codecs=vp9')
     ? 'video/webm;codecs=vp9'
     : 'video/webm';
   const ch = [];
@@ -1714,7 +1786,7 @@ bindEl('rec', 'onclick', async () => {
 });
 
 /* Animation & Render Loop + Adaptive FPS Governor */
-const DEMO_ORDER = [0, 5, 7, 8, 1, 2, 4, 6];
+const DEMO_ORDER = [0, 5, 7, 8, 2, 4, 6];
 let demoIdx = 0;
 let t0 = performance.now();
 let avgFrameMs = 16.6;
@@ -1723,10 +1795,17 @@ let perfKeepBias = 1.0;
 const REDUCED_MOTION_MQ = typeof window.matchMedia === 'function'
   ? window.matchMedia('(prefers-reduced-motion: reduce)')
   : null;
+let pageHidden = typeof document !== 'undefined' && document.hidden === true;
+if (typeof document !== 'undefined') {
+  document.addEventListener('visibilitychange', () => {
+    pageHidden = document.hidden === true;
+    if (!pageHidden) t0 = performance.now();
+  });
+}
 
 function animate() {
   requestAnimationFrame(animate);
-  if (!mesh) return;
+  if (!mesh || pageHidden) return;
   const now = performance.now();
   const rawMs = now - t0;
   const dt = Math.min(0.05, rawMs / 1000);
@@ -1813,7 +1892,7 @@ function animate() {
   rotX += (tX - rotX) * 0.1;
   mesh.rotation.set(rotX, rotY, ambientRoll);
 
-  cam.position.z += (targetZ - cam.position.z) * 0.09;
+  cam.position.z += (targetZ - cam.position.z) * 0.145;
   const isPortrait = (cur === 9);
   const effectiveBaseZ = isPortrait ? (cam.aspect < 0.95 ? Math.min(12.8, 8.6 * Math.pow(0.88 / Math.max(0.38, cam.aspect), 0.62)) : 8.4) : baseZ;
   const zRatio = effectiveBaseZ / cam.position.z;
@@ -1871,12 +1950,11 @@ function startUniverse() {
   }
 }
 
-const rImg = $('roseRef');
-const pRefImg = $('defaultPortraitRef');
-if (pRefImg && !pRefImg.complete) {
-  pRefImg.onload = () => {
+function syncDefaultPortraitWhenReady() {
+  if (hasCustomPhoto || typeof window.loadDefaultPortrait !== 'function') return;
+  window.loadDefaultPortrait(ref => {
     if (!hasCustomPhoto && typeof processPortraitSource === 'function') {
-      processPortraitSource(pRefImg);
+      processPortraitSource(ref);
       if (attrs && attrs[9]) {
         samplePortraitParticles(N, attrs[9].array, photoColAttr.array);
         attrs[9].needsUpdate = true;
@@ -1886,8 +1964,10 @@ if (pRefImg && !pRefImg.complete) {
         window.ensurePortraitModeTextures(currentMode);
       }
     }
-  };
+  });
 }
+
+const rImg = $('roseRef');
 if (rImg && !rImg.complete) {
   rImg.onload = startUniverse;
   rImg.onerror = startUniverse;

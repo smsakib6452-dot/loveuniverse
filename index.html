@@ -17,11 +17,14 @@
 <meta name="twitter:image" content="/assets/brand-logo.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700;800&family=Cormorant+Garamond:ital,wght@0,600;1,600&family=Hind+Siliguri:wght@400;600;700&family=Montserrat:wght@400;600;700;800&family=Playfair+Display:ital,wght@0,600;0,700;1,600&family=Plus+Jakarta+Sans:wght@400;600;700&display=swap">
-<link rel="stylesheet" href="/css/style.css">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700;800&family=Hind+Siliguri:wght@400;600;700&family=Montserrat:wght@400;600;700;800&family=Plus+Jakarta+Sans:wght@400;600;700&display=swap">
+<link rel="stylesheet" href="/css/style.css?v=20261127g">
 </head>
 <body>
+<a href="#bar" class="skip-link">Skip to controls</a>
+<main id="stage" aria-label="Interactive 3D particle universe">
 <canvas id="gl" aria-label="Interactive 3D particle universe canvas"></canvas>
+</main>
 
 <div id="msg" role="status" aria-live="polite">
   <img id="msgLogo" src="/assets/brand-logo.png" alt="Sakib's Creation logo">
@@ -40,9 +43,9 @@
     <b id="cnt">0</b> <span id="ilyLabel">× “I love you”</span> <b id="subStatNum">32</b> <span id="langWord">languages</span> · <span id="zmLabel">Zoom</span> <b id="zm">1.0×</b>
   </div>
   <div id="modeTabs" class="mode-tabs" role="tablist" aria-label="Particle generation mode">
-    <button id="tabText" class="mtab on" type="button" role="tab" aria-selected="true">✨ 32-Lang Love</button>
-    <button id="tabCustom" class="mtab" type="button" role="tab" aria-selected="false">📝 Custom Text</button>
-    <button id="tabMosaic" class="mtab" type="button" role="tab" aria-selected="false">🖼 Photo Mosaic</button>
+    <button id="tabText" class="mtab on" type="button" role="tab" aria-selected="true" tabindex="0">✨ 32-Lang Love</button>
+    <button id="tabCustom" class="mtab" type="button" role="tab" aria-selected="false" aria-controls="customTextPanel" tabindex="-1">📝 Custom Text</button>
+    <button id="tabMosaic" class="mtab" type="button" role="tab" aria-selected="false" aria-controls="mosaicPanel" tabindex="-1">🖼 Photo Mosaic</button>
   </div>
 </div>
 
@@ -67,7 +70,7 @@
 <div id="toast" role="status" aria-live="polite"></div>
 
 <div id="bar" class="g" role="region" aria-label="Universe controls">
-  <div id="customTextPanel">
+  <div id="customTextPanel" role="tabpanel" aria-labelledby="tabCustom">
     <span id="customTip" class="panel-tip">Step 1: Write or pick a preset · Step 2: Click Apply &amp; Zoom in!</span>
     <label class="sr-only" for="customLetterInput">Custom text, love letter, or comma-separated names</label>
     <textarea id="customLetterInput" maxlength="4000" placeholder="Write your message, poem, or names (separate by comma or line)…"></textarea>
@@ -79,7 +82,7 @@
     <button id="clearCustomTextBtn" type="button">🗑 Clear</button>
   </div>
 
-  <div id="mosaicPanel">
+  <div id="mosaicPanel" role="tabpanel" aria-labelledby="tabMosaic">
     <span id="mosaicTip" class="panel-tip">Step 1: Add photos · Step 2: Zoom in to see every photo!</span>
     <span id="tileCountBadge">0 / 32 (Demo)</span>
     <button id="addTilesBtn" type="button">📷 Add Photos (Max 32)</button>
@@ -94,7 +97,6 @@
     <button class="s" type="button" data-s="7">🪷 Lotus</button>
     <button class="s" type="button" data-s="8">🌸 Flower</button>
     <button class="s" type="button" data-s="9">📸 Portrait</button>
-    <button class="s" type="button" data-s="1">🌐 Sphere</button>
     <button class="s" type="button" data-s="2">🌌 Galaxy</button>
     <button class="s" type="button" data-s="4">♾ Infinity</button>
     <button class="s" type="button" data-s="6">🪐 Saturn</button>
@@ -126,7 +128,7 @@
     <select id="den" aria-label="Particle density">
       <option value="10000">Lite (10k)</option>
       <option value="25000">Standard (25k)</option>
-      <option value="50000" selected>HD Smooth (50k) • Recommended</option>
+      <option value="50000" selected>HD Smooth (50k) ★</option>
       <option value="100000">Ultra HD (100k)</option>
       <option value="200000">Studio Pro (200k)</option>
       <option value="300000">Cinema Master (300k)</option>
@@ -140,7 +142,7 @@
 </div>
 
 <img id="roseRef" src="/assets/rose-ref.jpg" alt="">
-<img id="defaultPortraitRef" src="/assets/couple-portrait.jpg?v=avatar1" alt="">
+<img id="defaultPortraitRef" data-src="/assets/couple-portrait.jpg?v=avatar1" alt="">
 <label class="sr-only" for="photoInput">Select portrait photo file</label>
 <input id="photoInput" type="file" accept="image/jpeg,image/png,image/webp,image/gif">
 <label class="sr-only" for="mosaicInput">Select up to 32 mosaic photo files</label>
@@ -157,11 +159,11 @@
   </div>
 </div>
 
-<script defer src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
-<script defer src="/js/config.js"></script>
-<script defer src="/js/audio.js"></script>
-<script defer src="/js/shaders.js"></script>
-<script defer src="/js/mosaic.js"></script>
-<script defer src="/js/app.js"></script>
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js" integrity="sha384-CI3ELBVUz9XQO+97x6nwMDPosPR5XvsxW2ua7N1Xeygeh1IxtgqtCkGfQY9WWdHu" crossorigin="anonymous"></script>
+<script defer src="/js/config.js?v=20261127g"></script>
+<script defer src="/js/audio.js?v=20261127g"></script>
+<script defer src="/js/shaders.js?v=20261127g"></script>
+<script defer src="/js/mosaic.js?v=20261127g"></script>
+<script defer src="/js/app.js?v=20261127g"></script>
 </body>
 </html>

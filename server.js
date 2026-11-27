@@ -11,6 +11,10 @@ const DEFAULT_PORT = Number(process.env.PORT) || 3000;
 const DEFAULT_HOST = process.env.HOST || '0.0.0.0';
 const ROOT_DIR = path.resolve(__dirname);
 const MAX_URL_LENGTH = 2048;
+const MAX_CACHE_ENTRIES = 32;
+const MAX_CACHE_FILE_BYTES = 2 * 1024 * 1024;
+const TRUST_PROXY_DEFAULT = process.env.TRUST_PROXY === '1' || process.env.TRUST_PROXY === 'true';
+const ACCESS_LOG_ENABLED = process.env.ACCESS_LOG === '1' || process.env.ACCESS_LOG === 'true';
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -99,12 +103,17 @@ function resolveSafeAssetPath(rawUrlPath) {
 }
 
 /**
- * Determine Cache-Control policy by asset type.
+ * Determine Cache-Control policy by asset type and cache-busting query.
+ * Versioned CSS/JS URLs (?v=...) are immutable at browser & CDN edges while HTML stays fresh.
  * @param {string} ext
  * @param {string} baseName
+ * @param {boolean} [hasVersionQuery=false]
  * @returns {string}
  */
-function getCacheControl(ext, baseName) {
+function getCacheControl(ext, baseName, hasVersionQuery = false) {
+  if ((ext === '.js' || ext === '.css') && hasVersionQuery) {
+    return 'public, max-age=31536000, immutable';
+  }
   if (ext === '.html' || ext === '.js' || ext === '.css' || ext === '.jpg' || ext === '.jpeg' || ext === '.png' || ext === '.webp') {
     return 'no-cache';
   }
@@ -146,7 +155,34 @@ function sendError(res, statusCode, message, extraHeaders = {}) {
 }
 
 /**
- * Create a sliding-window in-memory rate limiter per client IP.
+ * Extract client IP safely, respecting X-Forwarded-For only when behind a trusted proxy.
+ * @param {http.IncomingMessage} req
+ * @param {boolean} trustProxy
+ * @returns {string}
+ */
+function getClientIp(req, trustProxy) {
+  if (trustProxy && req.headers && typeof req.headers['x-forwarded-for'] === 'string') {
+    const first = req.headers['x-forwarded-for'].split(',')[0].trim();
+    if (first && first.length <= 64) return first;
+  }
+  return req.socket && req.socket.remoteAddress ? req.socket.remoteAddress : 'unknown';
+}
+
+/**
+ * Determine whether the incoming request arrived over TLS (directly or via trusted proxy).
+ * @param {http.IncomingMessage} req
+ * @param {boolean} trustProxy
+ * @returns {boolean}
+ */
+function isHttpsRequest(req, trustProxy) {
+  if (req.socket && req.socket.encrypted) return true;
+  if (!trustProxy || !req.headers) return false;
+  const proto = req.headers['x-forwarded-proto'];
+  return typeof proto === 'string' && proto.split(',')[0].trim().toLowerCase() === 'https';
+}
+
+/**
+ * Create a sliding-window in-memory rate limiter per client IP with LRU bucket refresh.
  * @param {{ windowMs?: number, maxRequests?: number, maxBuckets?: number }} opts
  */
 function createRateLimiter(opts = {}) {
@@ -157,27 +193,37 @@ function createRateLimiter(opts = {}) {
 
   return function checkRateLimit(ip) {
     const now = Date.now();
-    let timestamps = buckets.get(ip);
-    if (!timestamps) {
+    const cutoff = now - windowMs;
+    let entry = buckets.get(ip);
+
+    if (entry) {
+      // Refresh LRU insertion order so active visitors are not evicted by one-off spoofed IPs
+      buckets.delete(ip);
+      buckets.set(ip, entry);
+      while (entry.head < entry.times.length && entry.times[entry.head] <= cutoff) {
+        entry.head += 1;
+      }
+      if (entry.head > 64 && entry.head * 2 >= entry.times.length) {
+        entry.times = entry.times.slice(entry.head);
+        entry.head = 0;
+      }
+    } else {
       if (buckets.size >= maxBuckets) {
         const oldestKey = buckets.keys().next().value;
         buckets.delete(oldestKey);
       }
-      timestamps = [];
-      buckets.set(ip, timestamps);
+      entry = { head: 0, times: [] };
+      buckets.set(ip, entry);
     }
 
-    const cutoff = now - windowMs;
-    while (timestamps.length && timestamps[0] <= cutoff) {
-      timestamps.shift();
-    }
-
-    if (timestamps.length >= maxRequests) {
-      const retryAfterSec = Math.max(1, Math.ceil((timestamps[0] + windowMs - now) / 1000));
+    const activeCount = entry.times.length - entry.head;
+    if (activeCount >= maxRequests) {
+      const oldestActive = entry.times[entry.head];
+      const retryAfterSec = Math.max(1, Math.ceil((oldestActive + windowMs - now) / 1000));
       return { allowed: false, retryAfterSec };
     }
 
-    timestamps.push(now);
+    entry.times.push(now);
     return { allowed: true, retryAfterSec: 0 };
   };
 }
@@ -197,16 +243,26 @@ function compressBuffer(data, encoding) {
 
 /**
  * Build an HTTP server instance configured for Love Universe static delivery.
- * @param {{ rootDir?: string, rateLimitWindowMs?: number, rateLimitMax?: number }} [options]
+ * @param {{ rateLimitWindowMs?: number, rateLimitMax?: number, trustProxy?: boolean, accessLog?: boolean }} [options]
  * @returns {http.Server}
  */
 function createAppServer(options = {}) {
+  const trustProxy = typeof options.trustProxy === 'boolean' ? options.trustProxy : TRUST_PROXY_DEFAULT;
+  const accessLog = typeof options.accessLog === 'boolean' ? options.accessLog : ACCESS_LOG_ENABLED;
   const checkLimit = createRateLimiter({
     windowMs: options.rateLimitWindowMs || 60000,
     maxRequests: options.rateLimitMax || 300
   });
+  const assetCache = new Map();
 
   const server = http.createServer(async (req, res) => {
+    const reqStart = accessLog ? process.hrtime.bigint() : 0n;
+    if (accessLog) {
+      res.on('finish', () => {
+        const ms = Number(process.hrtime.bigint() - reqStart) / 1e6;
+        console.log(`${req.method || 'GET'} ${req.url || '/'} ${res.statusCode} ${ms.toFixed(1)}ms`);
+      });
+    }
     try {
       const method = req.method || 'GET';
       if (method !== 'GET' && method !== 'HEAD') {
@@ -220,7 +276,7 @@ function createAppServer(options = {}) {
         return;
       }
 
-      const clientIp = req.socket && req.socket.remoteAddress ? req.socket.remoteAddress : 'unknown';
+      const clientIp = getClientIp(req, trustProxy);
       const limitState = checkLimit(clientIp);
       if (!limitState.allowed) {
         sendError(res, 429, '429 Too Many Requests', {
@@ -231,6 +287,8 @@ function createAppServer(options = {}) {
 
       const qIdx = rawReqUrl.indexOf('?');
       const rawPath = qIdx === -1 ? rawReqUrl : rawReqUrl.slice(0, qIdx);
+      const rawQuery = qIdx === -1 ? '' : rawReqUrl.slice(qIdx + 1);
+      const hasVersionQuery = /(?:^|&)v=[^&]+/.test(rawQuery);
       const resolution = resolveSafeAssetPath(rawPath);
       if (resolution.status !== 200) {
         sendError(res, resolution.status, resolution.status === 400 ? '400 Bad Request' : '404 Not Found');
@@ -257,15 +315,17 @@ function createAppServer(options = {}) {
       const ext = path.extname(filePath).toLowerCase();
       const baseName = path.basename(filePath);
       const etag = `W/"${stats.size}-${Math.floor(stats.mtimeMs)}"`;
+      const httpsReq = isHttpsRequest(req, trustProxy);
       const headers = Object.assign({}, BASE_SECURITY_HEADERS, {
         'Content-Type': MIME_TYPES[ext] || 'application/octet-stream',
-        'Cache-Control': getCacheControl(ext, baseName),
+        'Cache-Control': getCacheControl(ext, baseName, hasVersionQuery),
         'ETag': etag,
         'Vary': 'Accept-Encoding'
       });
 
-      if (req.headers['x-forwarded-proto'] === 'https') {
+      if (httpsReq) {
         headers['Strict-Transport-Security'] = 'max-age=31536000; includeSubDomains';
+        headers['Content-Security-Policy'] = `${CSP_DIRECTIVES}; upgrade-insecure-requests`;
       }
 
       const ifNoneMatch = req.headers['if-none-match'];
@@ -282,13 +342,32 @@ function createAppServer(options = {}) {
         return;
       }
 
-      const data = await fsp.readFile(filePath);
+      const canCacheEntry = COMPRESSIBLE_EXTS.has(ext) && stats.size <= MAX_CACHE_FILE_BYTES;
+      let cacheEntry = canCacheEntry ? assetCache.get(filePath) : null;
+      if (cacheEntry && cacheEntry.etag !== etag) {
+        assetCache.delete(filePath);
+        cacheEntry = null;
+      }
+
+      const data = cacheEntry ? cacheEntry.raw : await fsp.readFile(filePath);
+      if (canCacheEntry && !cacheEntry) {
+        if (assetCache.size >= MAX_CACHE_ENTRIES) {
+          assetCache.delete(assetCache.keys().next().value);
+        }
+        cacheEntry = { etag, raw: data, br: null, gzip: null };
+        assetCache.set(filePath, cacheEntry);
+      }
+
       const encoding = COMPRESSIBLE_EXTS.has(ext) && data.length >= 256
         ? pickEncoding(req.headers['accept-encoding'])
         : null;
 
       if (encoding) {
-        const compressed = await compressBuffer(data, encoding);
+        let compressed = cacheEntry ? cacheEntry[encoding] : null;
+        if (!compressed) {
+          compressed = await compressBuffer(data, encoding);
+          if (cacheEntry) cacheEntry[encoding] = compressed;
+        }
         headers['Content-Encoding'] = encoding;
         headers['Content-Length'] = String(compressed.length);
         res.writeHead(200, headers);
@@ -401,10 +480,18 @@ if (require.main === module) {
 
   process.on('SIGINT', () => shutdown('SIGINT'));
   process.on('SIGTERM', () => shutdown('SIGTERM'));
+  process.on('uncaughtException', (err) => {
+    console.error('[uncaughtException]', err);
+    process.exit(1);
+  });
+  process.on('unhandledRejection', (reason) => {
+    console.error('[unhandledRejection]', reason);
+  });
 }
 
 module.exports = {
   createAppServer,
   resolveSafeAssetPath,
-  listenWithFallback
+  listenWithFallback,
+  getCacheControl
 };
