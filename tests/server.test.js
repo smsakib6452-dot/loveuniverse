@@ -374,6 +374,7 @@ test('supports versioned immutable JS/CSS caching and TRUST_PROXY forwarding rul
   assert.equal(p1.headers['cache-control'], 'public, max-age=31536000, immutable');
   assert.ok(p1.headers['strict-transport-security'].includes('max-age=31536000'));
   assert.ok(p1.headers['content-security-policy'].includes('upgrade-insecure-requests'));
+  assert.ok(p1.headers['content-security-policy'].includes("media-src 'self' blob:"));
 
   const p2SameClient = await dispatchRequest(proxyServer, '/robots.txt', {
     headers: { 'X-Forwarded-For': '198.51.100.10' },
@@ -397,4 +398,5 @@ test('vercel.json defines valid JSON matching core security headers', () => {
   assert.equal(globalHeaders['X-Content-Type-Options'], 'nosniff');
   assert.ok(globalHeaders['Content-Security-Policy'].includes('three.js/r128/three.min.js'));
   assert.ok(globalHeaders['Content-Security-Policy'].includes('mp4-muxer@5.1.3'));
+  assert.ok(globalHeaders['Content-Security-Policy'].includes("media-src 'self' blob:"));
 });

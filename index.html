@@ -21,7 +21,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700;800&family=Hind+Siliguri:wght@400;600;700&family=Montserrat:wght@400;600;700;800&family=Plus+Jakarta+Sans:wght@400;600;700&display=swap">
-<link rel="stylesheet" href="/css/style.css?v=20261127h">
+<link rel="stylesheet" href="/css/style.css?v=20261128a">
 </head>
 <body>
 <a href="#bar" class="skip-link">Skip to controls</a>
@@ -162,11 +162,25 @@
   </div>
 </div>
 
+<div id="recModal" role="dialog" aria-modal="true" aria-labelledby="recModalTitle">
+  <div class="snap-card">
+    <h2 id="recModalTitle">🎬 720×900 HD Video — Sakib's Creation</h2>
+    <video id="recPreviewVideo" controls playsinline loop muted></video>
+    <p id="recModalMeta" class="rec-meta" aria-live="polite"></p>
+    <p id="recIabHint" class="rec-hint"></p>
+    <div class="snap-actions">
+      <button id="recDlBtn" type="button">⬇ Download Video</button>
+      <button id="recShareBtn" type="button" hidden>📤 Save / Share Video</button>
+      <button id="recCloseBtn" type="button">✕ Close</button>
+    </div>
+  </div>
+</div>
+
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js" integrity="sha384-CI3ELBVUz9XQO+97x6nwMDPosPR5XvsxW2ua7N1Xeygeh1IxtgqtCkGfQY9WWdHu" crossorigin="anonymous"></script>
-<script defer src="/js/config.js?v=20261127h"></script>
-<script defer src="/js/audio.js?v=20261127h"></script>
-<script defer src="/js/shaders.js?v=20261127h"></script>
-<script defer src="/js/mosaic.js?v=20261127h"></script>
-<script defer src="/js/app.js?v=20261127h"></script>
+<script defer src="/js/config.js?v=20261128a"></script>
+<script defer src="/js/audio.js?v=20261128a"></script>
+<script defer src="/js/shaders.js?v=20261128a"></script>
+<script defer src="/js/mosaic.js?v=20261128a"></script>
+<script defer src="/js/app.js?v=20261128a"></script>
 </body>
 </html>

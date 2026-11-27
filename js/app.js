@@ -819,6 +819,22 @@ function applyLang(l, notify = true, savePref = true) {
     $('snapCloseBtn').textContent = t.closeBtn || (l === 'bn' ? '✕ বন্ধ করুন' : '✕ Close');
     $('snapCloseBtn').setAttribute('aria-label', l === 'bn' ? 'পোস্টার প্রিভিউ মডাল বন্ধ করুন' : 'Close poster preview modal');
   }
+  if ($('recModalTitle')) $('recModalTitle').textContent = t.recModalTitle || (l === 'bn' ? '🎬 ৭২০×৯০০ HD ভিডিও প্রিভিউ' : '🎬 720×900 HD Video Preview');
+  if ($('recDlBtn')) {
+    $('recDlBtn').textContent = t.recDlBtn || (l === 'bn' ? '⬇ ভিডিও ডাউনলোড' : '⬇ Download Video');
+    $('recDlBtn').setAttribute('aria-label', l === 'bn' ? 'রেকর্ড করা ভিডিও ডাউনলোড করুন' : 'Download recorded video');
+  }
+  if ($('recShareBtn')) {
+    $('recShareBtn').textContent = t.recShareBtn || (l === 'bn' ? '📤 ফোনে সেভ / শেয়ার' : '📤 Save / Share Video');
+    $('recShareBtn').setAttribute('aria-label', l === 'bn' ? 'ফোনে সেভ বা শেয়ার করুন' : 'Save or share video');
+  }
+  if ($('recCloseBtn')) {
+    $('recCloseBtn').textContent = t.closeBtn || (l === 'bn' ? '✕ বন্ধ করুন' : '✕ Close');
+    $('recCloseBtn').setAttribute('aria-label', l === 'bn' ? 'ভিডিও প্রিভিউ মডাল বন্ধ করুন' : 'Close video preview modal');
+  }
+  if ($('recIabHint') && $('recIabHint').textContent) {
+    $('recIabHint').textContent = t.recIabHint || '';
+  }
 
   const hintTarget = $('hintTxt') || $('hint');
   if (hintTarget && t.hint) hintTarget.innerHTML = t.hint;
@@ -1240,6 +1256,10 @@ window.addEventListener('keydown', e => {
       if (typeof closeSnapModal === 'function') closeSnapModal();
       return;
     }
+    if ($('recModal') && $('recModal').classList.contains('open')) {
+      if (typeof closeRecModal === 'function') closeRecModal();
+      return;
+    }
     if (document.body.classList.contains('clean-ui') && $('toggleUi')) {
       $('toggleUi').click();
       return;
@@ -1588,18 +1608,114 @@ function dl(blob, filename) {
   setTimeout(() => URL.revokeObjectURL(href), 4000);
 }
 
-/* Snapshot Modal Controls */
+/* Snapshot & Video Modal Controls */
 let lastSnapBlob = null;
 let lastSnapPreviewUrl = '';
+let lastRecBlob = null;
+let lastRecFilename = '';
+let lastRecMime = 'video/mp4';
+let lastRecPreviewUrl = '';
 let lastFocusedBeforeModal = null;
 
-function closeSnapModal() {
-  const modal = $('snapModal');
+function closeModalById(modalId) {
+  const modal = $(modalId);
   if (modal) modal.classList.remove('open');
+  if (modalId === 'recModal') {
+    const vidEl = $('recPreviewVideo');
+    if (vidEl) {
+      try { vidEl.pause(); } catch (_) {}
+      vidEl.removeAttribute('src');
+      vidEl.load();
+    }
+  }
   if (lastFocusedBeforeModal && typeof lastFocusedBeforeModal.focus === 'function') {
     lastFocusedBeforeModal.focus();
   }
   lastFocusedBeforeModal = null;
+}
+
+function closeSnapModal() { closeModalById('snapModal'); }
+function closeRecModal() { closeModalById('recModal'); }
+
+function attachModalTrap(modalId, closeFn, btnIds) {
+  const modal = $(modalId);
+  if (!modal) return;
+  modal.onclick = e => { if (e.target === modal) closeFn(); };
+  modal.addEventListener('keydown', e => {
+    if (e.key !== 'Tab') return;
+    const focusables = btnIds.map(id => $(id)).filter(el => el && !el.hidden && !el.disabled);
+    if (!focusables.length) return;
+    const first = focusables[0];
+    const last = focusables[focusables.length - 1];
+    if (e.shiftKey && document.activeElement === first) {
+      e.preventDefault();
+      last.focus();
+    } else if (!e.shiftKey && document.activeElement === last) {
+      e.preventDefault();
+      first.focus();
+    }
+  });
+}
+
+function canShareVideoFile(blob, filename, mime) {
+  if (typeof navigator === 'undefined' || typeof navigator.share !== 'function' || typeof File === 'undefined') return false;
+  try {
+    const testFile = new File([blob], filename, { type: mime });
+    return typeof navigator.canShare !== 'function' || navigator.canShare({ files: [testFile] });
+  } catch (_) {
+    return false;
+  }
+}
+
+function openRecModal(blob, filename, mime, isWebm) {
+  if (!blob || !blob.size) {
+    toast(lang === 'bn' ? '⚠ ভিডিও ডেটা খালি পাওয়া গেছে — আবার কয়েক সেকেন্ড রেকর্ড করে চেষ্টা করুন' : '⚠ Recorded video was empty — please record for a few seconds and try again');
+    return;
+  }
+  lastRecBlob = blob;
+  lastRecFilename = filename;
+  lastRecMime = mime || 'video/mp4';
+  lastFocusedBeforeModal = document.activeElement;
+  if (lastRecPreviewUrl) URL.revokeObjectURL(lastRecPreviewUrl);
+  lastRecPreviewUrl = URL.createObjectURL(blob);
+
+  const vidEl = $('recPreviewVideo');
+  if (vidEl) {
+    vidEl.src = lastRecPreviewUrl;
+    vidEl.play().catch(() => {});
+  }
+  const sizeMb = (blob.size / (1024 * 1024)).toFixed(2);
+  const fmt = isWebm ? 'WebM' : 'MP4';
+  if ($('recModalMeta')) {
+    $('recModalMeta').textContent = lang === 'bn'
+      ? `🎬 ফরম্যাট: ৭২০×৯০০ ${fmt} · সাইজ: ${sizeMb} MB · ফাইল: ${filename}`
+      : `🎬 Format: 720×900 ${fmt} · Size: ${sizeMb} MB · File: ${filename}`;
+  }
+  if ($('recIabHint')) {
+    const t = I18N[lang];
+    $('recIabHint').textContent = IS_IN_APP_BROWSER || /iPhone|iPad|iPod|Android/i.test(navigator.userAgent || '')
+      ? (t.recIabHint || '')
+      : '';
+  }
+  const shareBtn = $('recShareBtn');
+  if (shareBtn) {
+    shareBtn.hidden = !canShareVideoFile(blob, filename, lastRecMime);
+  }
+  const modal = $('recModal');
+  if (modal) modal.classList.add('open');
+  const dlBtn = $('recDlBtn');
+  if (dlBtn) dlBtn.focus();
+
+  dl(blob, filename);
+  if (IS_IN_APP_BROWSER) {
+    toast(lang === 'bn'
+      ? '🌐 ইন-অ্যাপ ব্রাউজারে থাকলে Save/Share বা ⋮ → Open in Chrome / Safari চাপুন'
+      : '🌐 In-app browser detected — tap Save / Share or ⋮ → Open in Chrome / Safari');
+  } else {
+    toast(lang === 'bn'
+      ? `🎬 ৭২০×৯০০ HD ${fmt} ভিডিও ডাউনলোড হয়েছে!`
+      : `🎬 720×900 HD ${fmt} Video downloaded!`);
+  }
 }
 
 const IS_IN_APP_BROWSER = /FBAN|FBAV|Instagram|Line|MicroMessenger/i.test(navigator.userAgent || '');
@@ -1641,39 +1757,87 @@ bindEl('snapDlBtn', 'onclick', () => {
   }
 });
 bindEl('snapCloseBtn', 'onclick', closeSnapModal);
-bindEl('snapModal', 'onclick', e => {
-  if (e.target === $('snapModal')) closeSnapModal();
+attachModalTrap('snapModal', closeSnapModal, ['snapDlBtn', 'snapCloseBtn']);
+
+bindEl('recDlBtn', 'onclick', () => {
+  if (lastRecBlob) {
+    dl(lastRecBlob, lastRecFilename || ('sakibs-creation-love-' + Date.now() + '.mp4'));
+    toast(lang === 'bn' ? '⬇ ভিডিও ফাইল ডাউনলোড শুরু হয়েছে (Downloads ফোল্ডার দেখুন)' : '⬇ Downloading video (check your Downloads folder)');
+  }
 });
-if ($('snapModal')) {
-  $('snapModal').addEventListener('keydown', e => {
-    if (e.key !== 'Tab') return;
-    const focusables = [$('snapDlBtn'), $('snapCloseBtn')].filter(el => el && !el.disabled);
-    if (!focusables.length) return;
-    const first = focusables[0];
-    const last = focusables[focusables.length - 1];
-    if (e.shiftKey && document.activeElement === first) {
-      e.preventDefault();
-      last.focus();
-    } else if (!e.shiftKey && document.activeElement === last) {
-      e.preventDefault();
-      first.focus();
+bindEl('recShareBtn', 'onclick', async () => {
+  if (!lastRecBlob || typeof navigator === 'undefined' || typeof navigator.share !== 'function') return;
+  try {
+    const file = new File([lastRecBlob], lastRecFilename || ('sakibs-creation-love-' + Date.now() + '.mp4'), { type: lastRecMime });
+    await navigator.share({ files: [file], title: "Love Universe — Sakib's Creation" });
+  } catch (err) {
+    if (err && err.name !== 'AbortError') {
+      dl(lastRecBlob, lastRecFilename || ('sakibs-creation-love-' + Date.now() + '.mp4'));
     }
-  });
-}
+  }
+});
+bindEl('recCloseBtn', 'onclick', closeRecModal);
+attachModalTrap('recModal', closeRecModal, ['recDlBtn', 'recShareBtn', 'recCloseBtn']);
 
 /* True MP4 Social-Media Video Recorder */
 let recHook = null;
 let recState = null;
-bindEl('rec', 'onclick', async () => {
+
+function setRecButtonState(recording) {
   const recBtn = $('rec');
-  if (recState) {
-    await recState.stop();
+  if (!recBtn) return;
+  recBtn.textContent = recording ? '⏹' : '⏺';
+  recBtn.dataset.label = recording ? I18N[lang].stopRec : I18N[lang].rec;
+  recBtn.classList.toggle('on', !!recording);
+}
+
+function startMediaRecorderCapture(recCv, mimeType, outExt) {
+  const ch = [];
+  renderer.render(scene, cam);
+  drawStandardizedVideoFrame(recCv);
+  const stream = recCv.captureStream(30);
+  const mr = new MediaRecorder(stream, { mimeType, videoBitsPerSecond: 10e6 });
+  let failed = false;
+  mr.ondataavailable = e => { if (e.data && e.data.size) ch.push(e.data); };
+  mr.onerror = () => {
+    failed = true;
+    recHook = null;
     recState = null;
-    if (recBtn) {
-      recBtn.textContent = '⏺';
-      recBtn.dataset.label = I18N[lang].rec;
-      recBtn.classList.remove('on');
+    setRecButtonState(false);
+    toast(lang === 'bn' ? '⚠ ভিডিও রেকর্ডিংয়ে সমস্যা হয়েছে — আবার চেষ্টা করুন' : '⚠ Video recording error — please try again');
+  };
+  mr.onstop = () => {
+    stream.getTracks().forEach(t => { try { t.stop(); } catch (_) {} });
+    if (failed) return;
+    const isWebm = outExt === 'webm';
+    const blobType = isWebm ? mimeType : 'video/mp4';
+    const blob = new Blob(ch, { type: blobType });
+    openRecModal(blob, 'sakibs-creation-love-' + Date.now() + '.' + outExt, blobType, isWebm);
+  };
+  recHook = () => drawStandardizedVideoFrame(recCv);
+  mr.start(250);
+  recState = {
+    stop: async () => {
+      recHook = null;
+      if (mr.state !== 'inactive') {
+        try { mr.requestData(); } catch (_) {}
+        mr.stop();
+      }
     }
+  };
+  setRecButtonState(true);
+  const labelFmt = outExt === 'webm' ? 'WebM' : 'MP4';
+  toast(lang === 'bn'
+    ? `⏺ ৭২০×৯০০ HD ${labelFmt} রেকর্ড হচ্ছে… থামাতে আবার চাপুন`
+    : `⏺ Recording 720×900 HD ${labelFmt}… tap again to finish`);
+}
+
+bindEl('rec', 'onclick', async () => {
+  if (recState) {
+    const activeRec = recState;
+    recState = null;
+    setRecButtonState(false);
+    await activeRec.stop();
     return;
   }
   const rw = VIDEO_W, rh = VIDEO_H;
@@ -1681,36 +1845,23 @@ bindEl('rec', 'onclick', async () => {
   recCv.width = rw;
   recCv.height = rh;
 
+  // Prefer video-only H.264 MIME types first (canvas stream has no audio track)
   const mp4Types = [
-    'video/mp4;codecs=avc1.42E01E,mp4a.40.2',
     'video/mp4;codecs=avc1.42E01E',
     'video/mp4;codecs=avc1',
     'video/mp4;codecs=h264',
-    'video/mp4'
+    'video/mp4',
+    'video/mp4;codecs=avc1.42E01E,mp4a.40.2'
   ];
-  const supportedMp4 = typeof MediaRecorder !== 'undefined' ? mp4Types.find(t => MediaRecorder.isTypeSupported(t)) : null;
+  const supportedMp4 = typeof MediaRecorder !== 'undefined'
+    ? mp4Types.find(t => { try { return MediaRecorder.isTypeSupported(t); } catch (_) { return false; } })
+    : null;
 
   if (supportedMp4) {
-    const ch = [];
-    renderer.render(scene, cam);
-    drawStandardizedVideoFrame(recCv);
-    const stream = recCv.captureStream(30);
-    const mr = new MediaRecorder(stream, { mimeType: supportedMp4, videoBitsPerSecond: 10e6 });
-    mr.ondataavailable = e => e.data.size && ch.push(e.data);
-    mr.onstop = () => {
-      dl(new Blob(ch, { type: 'video/mp4' }), 'sakibs-creation-love-' + Date.now() + '.mp4');
-      toast(lang === 'bn' ? '🎬 ৭২০×৯০০ HD MP4 ভিডিও ডাউনলোড হয়েছে!' : '🎬 720×900 HD MP4 Video downloaded!');
-    };
-    recHook = () => drawStandardizedVideoFrame(recCv);
-    mr.start();
-    recState = { stop: async () => { recHook = null; mr.stop(); } };
-    if (recBtn) {
-      recBtn.textContent = '⏹';
-      recBtn.dataset.label = I18N[lang].stopRec;
-      recBtn.classList.add('on');
-    }
-    toast(lang === 'bn' ? '⏺ ৭২০×৯০০ HD MP4 রেকর্ড হচ্ছে…' : '⏺ Recording 720×900 HD MP4 video…');
-    return;
+    try {
+      startMediaRecorderCapture(recCv, supportedMp4, 'mp4');
+      return;
+    } catch (_) {}
   }
 
   if (typeof VideoEncoder !== 'undefined') {
@@ -1756,20 +1907,15 @@ bindEl('rec', 'onclick', async () => {
       recState = {
         stop: async () => {
           recHook = null;
-          toast(lang === 'bn' ? '⏳ MP4 ফাইল সেভ হচ্ছে…' : '⏳ Finalizing MP4 file…');
+          toast(lang === 'bn' ? '⏳ MP4 ফাইল তৈরি হচ্ছে…' : '⏳ Finalizing MP4 file…');
           await encoder.flush();
           muxer.finalize();
           const buf = muxer.target.buffer;
-          dl(new Blob([buf], { type: 'video/mp4' }), 'sakibs-creation-love-' + Date.now() + '.mp4');
-          toast(lang === 'bn' ? '🎬 ৭২০×৯০০ HD MP4 ভিডিও ডাউনলোড হয়েছে!' : '🎬 720×900 HD MP4 Video downloaded!');
+          openRecModal(new Blob([buf], { type: 'video/mp4' }), 'sakibs-creation-love-' + Date.now() + '.mp4', 'video/mp4', false);
         }
       };
-      if (recBtn) {
-        recBtn.textContent = '⏹';
-        recBtn.dataset.label = I18N[lang].stopRec;
-        recBtn.classList.add('on');
-      }
-      toast(lang === 'bn' ? '⏺ ৭২০×৯০০ HD MP4 রেকর্ড হচ্ছে…' : '⏺ Recording 720×900 HD MP4 video…');
+      setRecButtonState(true);
+      toast(lang === 'bn' ? '⏺ ৭২০×৯০০ HD MP4 রেকর্ড হচ্ছে… থামাতে আবার চাপুন' : '⏺ Recording 720×900 HD MP4… tap again to finish');
       return;
     } catch (_) {}
   }
@@ -1781,24 +1927,7 @@ bindEl('rec', 'onclick', async () => {
   const fallbackMime = MediaRecorder.isTypeSupported('video/webm;codecs=vp9')
     ? 'video/webm;codecs=vp9'
     : 'video/webm';
-  const ch = [];
-  renderer.render(scene, cam);
-  drawStandardizedVideoFrame(recCv);
-  const mr = new MediaRecorder(recCv.captureStream(30), { mimeType: fallbackMime, videoBitsPerSecond: 10e6 });
-  mr.ondataavailable = e => e.data.size && ch.push(e.data);
-  mr.onstop = () => {
-    dl(new Blob(ch, { type: fallbackMime }), 'sakibs-creation-love-' + Date.now() + '.webm');
-    toast(lang === 'bn' ? '🎬 ৭২০×৯০০ HD WebM ভিডিও ডাউনলোড হয়েছে!' : '🎬 720×900 HD WebM Video downloaded!');
-  };
-  recHook = () => drawStandardizedVideoFrame(recCv);
-  mr.start();
-  recState = { stop: async () => { recHook = null; mr.stop(); } };
-  if (recBtn) {
-    recBtn.textContent = '⏹';
-    recBtn.dataset.label = I18N[lang].stopRec;
-    recBtn.classList.add('on');
-  }
-  toast(lang === 'bn' ? '⏺ ৭২০×৯০০ HD WebM রেকর্ড হচ্ছে…' : '⏺ Recording 720×900 HD WebM video…');
+  startMediaRecorderCapture(recCv, fallbackMime, 'webm');
 });
 
 /* Animation & Render Loop + Adaptive FPS Governor */
